@@ -14,6 +14,7 @@ const DOCS = [
   { path: M + 'NODIG VAN DE BAND.md', titel: 'Nodig van de band', sub: 'Open vragen en wat Claude nog nodig heeft' },
   { path: M + 'IDEEENBANK.md', titel: 'Ideeënbank', sub: 'Ideeën voor posts' },
   { path: M + 'CIJFERS.md', titel: 'Cijfers', sub: 'Volgers, bereik en advies' },
+  { path: M + 'INGESTUURD.md', titel: 'Ingestuurd', sub: 'Wat de band via de app heeft ingestuurd' },
   { path: M + 'PERS.md', titel: 'Pers', sub: 'Lokale media en persberichten' },
 ];
 
@@ -169,12 +170,13 @@ async function updateFile(path, wijzig, bericht) {
     return;
   }
   for (let poging = 0; poging < 2; poging++) {
-    const info = await gh(path);
-    const oud = b64decode(info.content);
+    let info = null;
+    try { info = await gh(path); } catch (e) { if (e.status !== 404) throw e; }
+    const oud = info ? b64decode(info.content) : '';
     const nieuw = wijzig(oud);
     if (nieuw === oud) { mem.set(path, oud); return; }
     try {
-      await gh(path, { method: 'PUT', body: { message: bericht, content: b64encode(nieuw), sha: info.sha, branch: CFG.branch } });
+      await gh(path, { method: 'PUT', body: { message: bericht, content: b64encode(nieuw), ...(info ? { sha: info.sha } : {}), branch: CFG.branch } });
       mem.set(path, nieuw);
       return;
     } catch (e) {
@@ -429,7 +431,7 @@ async function schermTaken() {
     ${mijn ? `<h2>${inline(mijn.titel)}</h2>${renderSectie(mijn)}` : ''}
     ${band ? `<h2>${inline(band.titel)}</h2>${renderSectie(band)}` : ''}
     ${rest.map((s) => `<details><summary>${inline(s.titel)} <span class="muted">(${open(s)} open)</span></summary>${renderSectie(s)}</details>`).join('')}
-    <a class="fab" href="#nieuw" aria-label="Taak klaarzetten voor een bandlid">＋ Taak</a>`;
+    <a class="fab" href="#insturen" aria-label="Insturen: taak, idee, cijfers of verslag van een optreden">＋ Insturen</a>`;
   view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
   bannerKnop();
 }
@@ -508,6 +510,172 @@ function schermNieuweTaak() {
       knop.disabled = false;
       toast(e.status === 403 ? 'De sleutel mag niet schrijven.' : 'Opslaan lukte niet. Heb je internet?');
     }
+  });
+}
+
+/* ---------- Insturen: idee, cijfers, verslag na een optreden ---------- */
+const INBOX = M + 'INGESTUURD.md';
+const INBOX_START = '# Ingestuurd via de app\n\nWat de band via de app instuurt. Claude verwerkt het bij de volgende ronde (maandag of donderdag) en zet het daarna onder "Verwerkt".\n\n## Nieuw\n\n## Verwerkt\n';
+
+const eenRegel = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+/** Meerdere regels mag, maar zonder koppen of scheidingslijnen die het bestand kapot maken. */
+const blokTekst = (s) => String(s || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean)
+  .map((l) => l.replace(/^(#+|-{3,}|[-*]\s*\[.?\])\s*/, '')).join('\n');
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoDag = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const nlDatum = (iso) => new Date(iso + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
+function dezeMaandag() { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDag(d); }
+
+/** Zet een nieuwe inzending bovenaan onder "## Nieuw". */
+function voegInzendingToe(oud, blok) {
+  const nl = oud.includes('\r\n') ? '\r\n' : '\n';
+  let txt = oud.replace(/\r\n/g, '\n');
+  if (!/^## Nieuw[ \t]*$/m.test(txt)) txt = txt.trimEnd() + '\n\n## Nieuw\n';
+  txt = txt.replace(/^## Nieuw[ \t]*\n/m, (kop) => kop + '\n' + blok.trim() + '\n');
+  return txt.split('\n').join(nl);
+}
+
+/** De inzendingen die Claude nog niet heeft verwerkt. */
+function openInzendingen(txt) {
+  const m = (txt || '').replace(/\r/g, '').match(/^## Nieuw[ \t]*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m);
+  if (!m) return [];
+  return m[1].split(/^(?=### )/m).map((b) => b.trim()).filter((b) => b.startsWith('### '));
+}
+
+/** Knoppen waarvan je er één (of meer) kiest. Geeft een functie terug die de keuze leest. */
+function keuzeKnoppen(el, opties, meer = false) {
+  el.innerHTML = opties.map((o) => `<button type="button" class="btn btn--ghost btn--small" data-k="${esc(o)}" aria-pressed="false">${esc(o)}</button>`).join('');
+  const knoppen = [...el.querySelectorAll('[data-k]')];
+  knoppen.forEach((b) => b.addEventListener('click', () => {
+    const aan = b.getAttribute('aria-pressed') !== 'true';
+    if (!meer) knoppen.forEach((x) => { x.setAttribute('aria-pressed', 'false'); x.classList.add('btn--ghost'); });
+    b.setAttribute('aria-pressed', String(aan));
+    b.classList.toggle('btn--ghost', !aan);
+  }));
+  return () => knoppen.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.k);
+}
+
+async function stuurIn(blok, bericht) {
+  const knop = $('#stuurIn');
+  knop.disabled = true;
+  try {
+    await updateFile(INBOX, (oud) => voegInzendingToe(oud || INBOX_START, blok), bericht);
+    toast('Ingestuurd ✓ Claude pakt het op bij de volgende ronde');
+    location.hash = 'insturen';
+  } catch (e) {
+    knop.disabled = false;
+    toast(e.status === 403 ? 'De sleutel mag niet schrijven.' : 'Opslaan lukte niet. Heb je internet?');
+  }
+}
+
+const terugKnop = '<a class="back" href="#insturen">‹ terug</a>';
+const wie = () => naam() || 'de app';
+
+async function schermInsturen() {
+  const open = openInzendingen(await readFile(INBOX));
+  view.innerHTML = `
+    <h1>Insturen</h1>
+    <p class="muted">Geef iets door aan de marketingmachine. Het komt meteen bij de band, en Claude verwerkt het bij de volgende ronde (maandag of donderdag).</p>
+    <a class="list-item" href="#nieuw">✓ Taak klaarzetten<span class="list-item__sub">Iets wat een bandlid moet doen</span></a>
+    <a class="list-item" href="#insturen:idee">💡 Idee<span class="list-item__sub">Voor een post, Reel of actie. Claude maakt er een post van.</span></a>
+    <a class="list-item" href="#insturen:cijfers">📊 Cijfers van de week<span class="list-item__sub">5 getallen uit Instagram, liefst op maandag</span></a>
+    <a class="list-item" href="#insturen:optreden">🎸 Na een optreden<span class="list-item__sub">Claude schrijft de bedankmail aan het podium en de posts</span></a>
+    <h2>Nog niet verwerkt ${open.length ? `<span class="muted">(${open.length})</span>` : ''}</h2>
+    ${open.length ? open.map((b) => {
+      const [kop, ...rest] = b.split('\n');
+      return `<details><summary>${inline(kop.replace(/^###\s*/, ''))}</summary>${md(rest.join('\n'))}</details>`;
+    }).join('') : '<p class="empty">Alles is verwerkt.</p>'}`;
+}
+
+function schermIdee() {
+  view.innerHTML = `${terugKnop}
+    <h1>💡 Idee</h1>
+    <p class="muted">Kort is goed. Wat zie je voor je, en wat moet er gefilmd worden?</p>
+    <label class="label" for="idee">Je idee</label>
+    <textarea id="idee" class="field" rows="4" maxlength="600" placeholder="Bijvoorbeeld: slowmotion van Sam die een drumstok breekt bij de repetitie"></textarea>
+    <div class="label">Soort (mag leeg)</div>
+    <div class="person-pick" id="soort"></div>
+    <button class="btn" id="stuurIn">Insturen</button>`;
+  const soort = keuzeKnoppen($('#soort'), ['Reel / video', 'Foto', 'Story', 'Actie of plan']);
+  $('#stuurIn').addEventListener('click', () => {
+    const tekst = blokTekst($('#idee').value);
+    if (!tekst) return toast('Schrijf eerst je idee op');
+    const s = soort()[0];
+    stuurIn(`### 💡 Idee · ${nlDatum(isoDag(new Date()))} · ${wie()}\n${s ? `*Soort: ${s}*\n` : ''}${tekst}`,
+      `Idee via de app van ${wie()}: ${eenRegel(tekst).slice(0, 50)}`);
+  });
+}
+
+const CIJFER_VELDEN = [
+  ['volgers', 'Volgers', 'Instagram-profiel'],
+  ['bereik', 'Bereik beste Reel', 'Insights → de Reel met het grootste bereik'],
+  ['gedeeld', 'Keer gedeeld (beste Reel)', 'het pijltje bij die Reel'],
+  ['site', 'Websitebezoek', 'laat leeg als je het niet weet'],
+  ['boek', 'Boekingen / reacties', 'antwoorden van podia deze week'],
+];
+
+function schermCijfers() {
+  view.innerHTML = `${terugKnop}
+    <h1>📊 Cijfers van de week</h1>
+    <p class="muted">Kijk in Instagram bij <strong>Professioneel dashboard → Insights</strong> (de laatste 7 dagen). Weet je iets niet? Laat het leeg.</p>
+    <label class="label" for="week">Week van maandag</label>
+    <input id="week" class="field" type="date" value="${dezeMaandag()}">
+    ${CIJFER_VELDEN.map(([id, titel, hulp]) => `
+      <label class="label" for="c-${id}">${esc(titel)} <span class="hulp">· ${esc(hulp)}</span></label>
+      <input id="c-${id}" class="field" type="number" inputmode="numeric" min="0" step="1">`).join('')}
+    <label class="label" for="c-opm">Opmerking (mag leeg)</label>
+    <input id="c-opm" class="field" type="text" maxlength="200" placeholder="Bijvoorbeeld: Reel van woensdag deed het goed">
+    <button class="btn" id="stuurIn">Insturen</button>`;
+  $('#stuurIn').addEventListener('click', () => {
+    const waarden = CIJFER_VELDEN.map(([id, titel]) => [titel, $('#c-' + id).value.trim()]);
+    if (!waarden.some(([, v]) => v)) return toast('Vul minstens één getal in');
+    const week = $('#week').value || dezeMaandag();
+    const opm = eenRegel($('#c-opm').value);
+    stuurIn(`### 📊 Cijfers · week van ${nlDatum(week)} · ${wie()}\n` +
+      waarden.map(([t, v]) => `- ${t}: ${v || '?'}`).join('\n') + (opm ? `\n- Opmerking: ${opm}` : ''),
+      `Cijfers week van ${nlDatum(week)} via de app van ${wie()}`);
+  });
+}
+
+function schermOptreden() {
+  view.innerHTML = `${terugKnop}
+    <h1>🎸 Na een optreden</h1>
+    <p class="muted">Vul dit liefst dezelfde avond of de dag erna in. Hoe sneller de bedankmail, hoe groter de kans op een nieuwe boeking.</p>
+    <label class="label" for="waar">Waar speelden jullie</label>
+    <input id="waar" class="field" type="text" maxlength="100" placeholder="Bijvoorbeeld: Atlantic Jam, Zaandam">
+    <label class="label" for="wanneer">Wanneer</label>
+    <input id="wanneer" class="field" type="date" value="${isoDag(new Date())}">
+    <div class="label">Hoe ging het</div>
+    <div class="person-pick" id="hoe"></div>
+    <label class="label" for="publiek">Publiek, ongeveer (mag leeg)</label>
+    <input id="publiek" class="field" type="number" inputmode="numeric" min="0" step="5">
+    <label class="label" for="contact">Contactpersoon van het podium <span class="hulp">· alleen de naam</span></label>
+    <input id="contact" class="field" type="text" maxlength="60" placeholder="Bijvoorbeeld: Kees van de programmering">
+    <div class="label">Wil het podium jullie nog eens</div>
+    <div class="person-pick" id="terug"></div>
+    <div class="label">Wie heeft video's of foto's</div>
+    <div class="person-pick" id="beeld"></div>
+    <label class="label" for="verhaal">Wat moet Claude nog weten (mag leeg)</label>
+    <textarea id="verhaal" class="field" rows="3" maxlength="600" placeholder="Hoogtepunt, wat ging mis, leuke reacties, wie er was…"></textarea>
+    <button class="btn" id="stuurIn">Insturen</button>`;
+  const hoe = keuzeKnoppen($('#hoe'), ['🔥 Top', '👍 Goed', '😐 Matig', '👎 Slecht']);
+  const terug = keuzeKnoppen($('#terug'), ['Ja', 'Misschien', 'Nee', 'Niet gevraagd']);
+  const beeld = keuzeKnoppen($('#beeld'), [...NAMEN, 'Iemand uit het publiek', 'Niemand'], true);
+  $('#stuurIn').addEventListener('click', () => {
+    const waar = eenRegel($('#waar').value);
+    if (!waar) return toast('Vul eerst in waar jullie speelden');
+    const datum = nlDatum($('#wanneer').value || isoDag(new Date()));
+    const regels = [
+      ['Hoe ging het', hoe()[0]],
+      ['Publiek', $('#publiek').value ? `ongeveer ${$('#publiek').value}` : ''],
+      ['Contactpersoon podium', eenRegel($('#contact').value)],
+      ["Wil het podium ons nog eens", terug()[0]],
+      ["Video's/foto's bij", beeld().join(', ')],
+    ].filter(([, v]) => v);
+    const verhaal = blokTekst($('#verhaal').value);
+    stuurIn(`### 🎸 Na een optreden · ${waar}, ${datum} · ${wie()}\n` +
+      regels.map(([t, v]) => `- ${t}: ${v}`).join('\n') + (verhaal ? `\n\n${verhaal}` : ''),
+      `Verslag optreden ${waar} (${datum}) via de app van ${wie()}`);
   });
 }
 
@@ -638,6 +806,7 @@ async function schermDoc(pad, terugNaar) {
 function schermMeer() {
   view.innerHTML = `
     <h1>Meer</h1>
+    <a class="list-item" href="#insturen">＋ Insturen<span class="list-item__sub">Taak, idee, cijfers of verslag van een optreden</span></a>
     ${DOCS.map((d) => `<a class="list-item" href="#doc:${encodeURIComponent(d.path)}">${esc(d.titel)}<span class="list-item__sub">${esc(d.sub)}</span></a>`).join('')}
     <h2>Instellingen</h2>
     <p>Je bent: <strong>${esc(naam() || 'nog niet gekozen')}</strong></p>
@@ -719,7 +888,7 @@ async function render() {
   const [tab, ...restDelen] = hash.split(':');
   const arg = restDelen.join(':');
   document.querySelectorAll('#tabs button').forEach((b) => {
-    const actief = b.dataset.tab === tab || (tab === 'doc' && b.dataset.tab === 'meer') || (tab === 'installeren' && b.dataset.tab === 'meer') || (tab === 'nieuw' && b.dataset.tab === 'taken');
+    const actief = b.dataset.tab === tab || (tab === 'doc' && b.dataset.tab === 'meer') || (tab === 'installeren' && b.dataset.tab === 'meer') || ((tab === 'nieuw' || tab === 'insturen') && b.dataset.tab === 'taken');
     b.classList.toggle('active', actief);
   });
   if (!token()) { $('#tabs').hidden = true; return schermSetup(); }
@@ -733,6 +902,13 @@ async function render() {
     else if (tab === 'doc') await schermDoc(arg, true);
     else if (tab === 'meer') schermMeer();
     else if (tab === 'installeren') schermInstalleren();
+    else if (tab === 'insturen') {
+      if (!naam()) await kiesNaam('#insturen');
+      else if (arg === 'idee') schermIdee();
+      else if (arg === 'cijfers') schermCijfers();
+      else if (arg === 'optreden') schermOptreden();
+      else await schermInsturen();
+    }
     else if (tab === 'nieuw') { if (!naam()) await kiesNaam('#nieuw'); else { await readFile(M + 'TAKEN.md'); schermNieuweTaak(); } }
     else await schermTaken();
     laatsteLaad = Date.now();

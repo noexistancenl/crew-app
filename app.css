@@ -158,3 +158,6 @@ details.afgerond summary { font-family: "Archivo", sans-serif; text-transform: n
 }
 textarea.field { resize: vertical; min-height: 5rem; }
 input[type="date"].field { color-scheme: dark; }
+.hulp { text-transform: none; letter-spacing: 0; }
+input[type="number"].field, input[type="text"].field { font-size: 1rem; }
+a.back { display: inline-block; text-decoration: none; }
