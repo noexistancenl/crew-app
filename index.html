@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'none'">
+  <meta name="theme-color" content="#0e0d0c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NE Crew">
+  <title>No Existance Crew</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <a class="top__brand" href="#taken" aria-label="No Existance, naar je taken"><img src="logo.png" alt="No Existance" class="top__logo" width="600" height="82"></a>
+    <div class="top__actions">
+      <span id="status" class="status" aria-live="polite"></span>
+      <button id="refresh" class="iconbtn" aria-label="Vernieuwen" title="Vernieuwen">↻</button>
+    </div>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <nav class="tabs" id="tabs" aria-label="Onderdelen">
+    <button data-tab="taken"><span class="tabs__icon">✓<span class="badge" id="badge-taken" hidden></span></span>Taken</button>
+    <button data-tab="versturen"><span class="tabs__icon">✉<span class="badge" id="badge-versturen" hidden></span></span>Versturen</button>
+    <button data-tab="bericht"><span class="tabs__icon">❝<span class="badge" id="badge-bericht" hidden></span></span>Bericht</button>
+    <button data-tab="kansen"><span class="tabs__icon">★<span class="badge" id="badge-kansen" hidden></span></span>Kansen</button>
+    <button data-tab="meer"><span class="tabs__icon">☰</span>Meer</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
