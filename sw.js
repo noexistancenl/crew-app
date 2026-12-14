@@ -1,5 +1,5 @@
 // Bewaart alleen de app zelf (voor snel openen). Gegevens van GitHub worden nooit door de service worker bewaard.
-const VERSIE = 'ne-crew-v10';
+const VERSIE = 'ne-crew-v11';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-180.png', 'logo.png'];
 
 self.addEventListener('install', (e) => {

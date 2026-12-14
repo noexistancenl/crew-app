@@ -839,6 +839,7 @@ function schermMeer() {
     <a class="list-item" href="#versturen">${ic('mail')} Klaar om te versturen<span class="list-item__sub">Mails en aanmeldingen die Claude schreef</span></a>
     <a class="list-item" href="#mail">${ic('pen')} Zelf een mail opstellen<span class="list-item__sub">Met een begin voor bedankjes, opvolgen en aanvragen</span></a>
     <a class="list-item" href="#bericht">${ic('quote')} Weekbericht<span class="list-item__sub">Om in de bandgroep te plakken</span></a>
+    <a class="list-item" href="#kas">${ic('wallet')} Kas<span class="list-item__sub">Gages, kosten en wie nog geld krijgt</span></a>
     <a class="list-item" href="#kansen">${ic('star')} Kansen<span class="list-item__sub">Optredens, jams en oproepen die Claude vond</span></a>
     <a class="list-item" href="#insturen">${ic('plus')} Insturen<span class="list-item__sub">Taak, idee, cijfers of verslag van een optreden</span></a>
     <h2>Lijsten</h2>
@@ -1022,7 +1023,10 @@ async function schermAgenda(arg) {
   if (arg === 'nieuw') return schermOptredenBewerk(null);
   if (arg && arg.startsWith('bewerk:')) return schermOptredenBewerk(+arg.slice(7));
   if (arg === 'nietkunnen') return schermNietKunnen();
-  const [ot, bt, kt] = await Promise.all([readFile(OPTREDENS), readFile(BESCHIKBAAR), readFile(M + 'KANSEN.md')]);
+  if (arg === 'rep-nieuw') return schermRepBewerk(null);
+  if (arg && arg.startsWith('rep-bewerk:')) return schermRepBewerk(+arg.slice(11));
+  if (arg && arg.startsWith('rep:')) return schermRep(+arg.slice(4));
+  const [ot, bt, kt, rt] = await Promise.all([readFile(OPTREDENS), readFile(BESCHIKBAAR), readFile(M + 'KANSEN.md'), readFile(REPETITIES)]);
   const lijst = parseOptredens(ot);
   const nk = parseNietKunnen(bt);
   if (arg && /^\d+$/.test(arg)) return schermOptreden(lijst[+arg], +arg, nk);
@@ -1032,11 +1036,14 @@ async function schermAgenda(arg) {
   const geweest = alle.filter(({ o }) => o.datum < v).reverse();
   const nkKomend = nk.filter((x) => x.tot >= v).sort((a, b) => a.van.localeCompare(b.van));
   const deadlines = deadlineRijen(kt);
+  const reps = parseOptredens(rt).map((o, i) => ({ o, i })).filter(({ o }) => o.datum >= v);
   view.innerHTML = `
     <h1>Agenda</h1>
-    <div class="btnrow"><a class="btn" href="#agenda:nieuw">${ic('plus')} Optreden</a><a class="btn btn--ghost" href="#agenda:nietkunnen">${ic('ban')} Ik kan niet</a></div>
+    <div class="btnrow"><a class="btn" href="#agenda:nieuw">${ic('plus')} Optreden</a><a class="btn btn--ghost" href="#agenda:rep-nieuw">${ic('plus')} Repetitie</a><a class="btn btn--ghost" href="#agenda:nietkunnen">${ic('ban')} Ik kan niet</a></div>
     <h2>Optredens</h2>
     ${komend.length ? komend.map(optredenKaart(nk)).join('') : '<p class="empty">Nog geen optredens gepland.</p>'}
+    <h2>Repetities</h2>
+    ${reps.length ? reps.slice(0, 4).map(repKaart(nk)).join('') + (reps.length > 4 ? `<details><summary>Nog ${reps.length - 4} later</summary>${reps.slice(4).map(repKaart(nk)).join('')}</details>` : '') : '<p class="muted">Nog geen repetities gepland. Tik op "Repetitie" en kies "Elke week" om er meteen een paar te plannen.</p>'}
     <h2>Wie kan wanneer niet</h2>
     ${nkKomend.length ? `<div class="card">${nkKomend.map((x) => `
       <div class="nk"><span><strong>${esc(x.wie)}</strong> · ${esc(datumKort(x.van))}${x.tot !== x.van ? ` t/m ${esc(datumKort(x.tot))}` : ''}${x.reden ? ` <span class="muted">(${esc(x.reden)})</span>` : ''}</span>
@@ -1125,10 +1132,16 @@ async function schermOptreden(o, i, nk) {
     <div class="btnrow">
       ${o.v.Plaats ? `<a class="btn btn--ghost" href="${esc(routeLink(o.v.Plaats))}" target="_blank" rel="noopener">${ic('pin')} Route</a>` : ''}
       ${toekomst ? '<button class="btn btn--ghost" id="ics">' + ic('calendar-plus') + ' In mijn agenda</button>' : ''}
+      ${setlist.length ? `<a class="btn" href="#podium:opt:${i}">${ic('mic')} Podiummodus</a>` : ''}
       <a class="btn btn--ghost" href="#agenda:bewerk:${i}">${ic('pen')} Aanpassen</a>
+      <button class="btn btn--ghost" id="kasGig">${ic('wallet')} Gage of kosten</button>
       ${!toekomst || dagVerschil(o.datum) === 0 ? '<button class="btn" id="verslag">' + ic('guitar') + ' Verslag insturen</button>' : ''}
     </div>`;
   $('#ics')?.addEventListener('click', () => icsDownload(o));
+  $('#kasGig')?.addEventListener('click', () => {
+    sessionStorage.setItem('ne_prefill_kas', JSON.stringify({ wat: 'Gage ' + o.naam, datum: o.datum }));
+    location.hash = 'kas:nieuw';
+  });
   $('#verslag')?.addEventListener('click', () => {
     sessionStorage.setItem('ne_prefill_optreden', JSON.stringify({ waar: [o.naam, o.v.Plaats].filter(Boolean).join(', '), datum: o.datum, contact: o.v.Contact || '' }));
     location.hash = 'insturen:optreden';
@@ -1647,15 +1660,19 @@ function boekingVerstuurd(oud, bestand) {
 /* ---------- Startscherm ---------- */
 async function schermStart() {
   if (!naam()) return kiesNaam('#start');
-  const [takenTxt, ot, bt, wb, kt, inbox, concepten] = await Promise.all([
+  const [takenTxt, ot, bt, wb, kt, inbox, concepten, rt] = await Promise.all([
     readFile(M + 'TAKEN.md'), readFile(OPTREDENS), readFile(BESCHIKBAAR), readFile(M + 'WEEKBERICHT.md'),
-    readFile(M + 'KANSEN.md'), readFile(INBOX), listDir(M + 'concepten')]);
+    readFile(M + 'KANSEN.md'), readFile(INBOX), listDir(M + 'concepten'), readFile(REPETITIES)]);
   const nk = parseNietKunnen(bt);
   const v = vandaagIso();
   const lijst = parseOptredens(ot);
   const volgendeIdx = lijst.findIndex((o) => o.datum >= v && !/afgezegd/i.test(o.v.Status || ''));
   const volgende = lijst[volgendeIdx];
   const mijn = mijnOpenTaken() || [];
+  const repLijst = parseOptredens(rt);
+  const repIdx = repLijst.findIndex((o) => o.datum >= v);
+  const rep = repLijst[repIdx];
+  const repStatus = rep ? (namenLijst(rep.v.Erbij).includes(naam()) ? 'je bent erbij' : namenLijst(rep.v['Kan niet']).includes(naam()) ? 'je kunt niet' : 'ben jij erbij? tik om het te zeggen') : '';
   const teVersturen = (takenTxt || '').split(/\r?\n/).filter((l) => /^\s*[-*]\s+\[ \]/.test(l) && /concepten\/.+\.md/.test(l)).length;
   const week = wb ? weekSecties(wb)[0] : null;
   const weekNieuw = wb && localStorage.getItem(GEZIEN + M + 'WEEKBERICHT.md') !== hash(wb);
@@ -1674,6 +1691,7 @@ async function schermStart() {
         <span class="list-item__sub">${esc([volgende.v.Plaats, /te checken/i.test(volgende.v.Tijd || '') ? '' : volgende.v.Tijd].filter(Boolean).join(' · '))}</span>
         ${!ikWel && !ikNiet ? '<span class="list-item__sub waarschuw">Speel jij mee? Tik om het door te geven.</span>' : ''}</span>
       </a>` : '<p class="muted">Er staat nog geen optreden in de agenda.</p>'}
+    ${rep ? `<a class="list-item" href="#agenda:rep:${repIdx}">${ic('calendar')} Repetitie ${esc(wanneerTekst(rep.datum))}<span class="list-item__sub">${esc([datumKort(rep.datum), rep.v.Tijd, repStatus].filter(Boolean).join(' · '))}</span></a>` : ''}
     <div class="snel">
       <a href="#insturen">${ic('plus')}<span>Insturen</span></a>
       <a href="#beeld:nieuw">${ic('upload')}<span>Uploaden</span></a>
@@ -1690,12 +1708,341 @@ async function schermStart() {
   bannerKnop();
 }
 
-const TAB_VAN = { doc: 'meer', installeren: 'meer', versturen: 'meer', bericht: 'meer', kansen: 'meer', mail: 'meer', nieuw: 'taken', insturen: 'start', nummer: 'muziek', 'nummer-bewerk': 'muziek', beeld: 'muziek' };
+/* ======================================================================
+   v11: repetities, podiummodus en kas
+   ====================================================================== */
+const REPETITIES = M + 'REPETITIES.md';
+const KAS = M + 'KAS.md';
+const REP_START = '# Repetities\n\nDe repetities van de band. Vorm: `### JJJJ-MM-DD · Repetitie` met regels `- Sleutel: waarde` (Tijd, Plaats, Erbij, Kan niet, Oefenen, Opmerking). Oefenen is één regel, met komma\'s ertussen.\n';
+const KAS_START = '# Kas\n\nGages en kosten van de band. Bedrag met + (binnen) of - (uitgegeven). Wie: wie het geld kreeg of voorschoot, of "Pot" als het via de bandpot ging. Verrekend: "ja" als het met de pot is rechtgezet.\n\n| Datum | Omschrijving | Bedrag | Wie | Verrekend |\n|---|---|---|---|---|\n';
+const lijstVan = (s) => (s || '').split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+const nlRegel = (oud) => ((oud || '').includes('\r\n') ? '\r\n' : '\n');
+
+function songLinker(paden) {
+  return (s) => {
+    const p = paden.find((x) => basename(x).replace(/\.md$/, '').toLowerCase() === s.toLowerCase());
+    return p ? `<a href="#nummer:${encodeURIComponent(p)}">${esc(s)}</a>` : esc(s);
+  };
+}
+
+/** Zet "ik ben erbij / ik kan niet" in een blok van REPETITIES.md. */
+async function zetAanwezig({ bestand, start, o, veldJa, ja, bericht }) {
+  const ik = naam();
+  const nieuw = { ...o, v: { ...o.v } };
+  const s = new Set(namenLijst(o.v[veldJa]));
+  const n = new Set(namenLijst(o.v['Kan niet']));
+  const vrij = [veldJa, 'Kan niet'].filter((k) => o.v[k] && !namenLijst(o.v[k]).length).map((k) => o.v[k]);
+  if (vrij.length) nieuw.v.Opmerking = [o.v.Opmerking, `Eerder: ${vrij.join('; ')}`].filter(Boolean).join(' ');
+  if (ja) { s.add(ik); n.delete(ik); } else { n.add(ik); s.delete(ik); }
+  const orde = (set) => NAMEN.filter((x) => set.has(x)).join(', ');
+  nieuw.v[veldJa] = orde(s);
+  nieuw.v['Kan niet'] = orde(n);
+  try {
+    await updateFile(bestand, (oud) => zetOptreden(oud || start, o.kop, nieuw), bericht);
+    toast(ja ? 'Genoteerd: je bent erbij' : 'Genoteerd: je kunt niet');
+    render();
+  } catch { toast('Opslaan lukte niet. Heb je internet?'); }
+}
+
+/* ---------- Repetities ---------- */
+function repKaart(nk) {
+  return ({ o, i }) => {
+    const erbij = namenLijst(o.v.Erbij);
+    const niet = [...new Set([...namenLijst(o.v['Kan niet']), ...wieKanNiet(nk, o.datum)])];
+    const sub = [o.v.Tijd, o.v.Plaats, wanneerTekst(o.datum)].filter(Boolean).join(' · ');
+    return `<a class="list-item gig" href="#agenda:rep:${i}">${datumBlok(o.datum)}<span class="gig__info"><strong>${esc(o.naam)}</strong> <span class="chip${erbij.length === NAMEN.length ? ' chip--groen' : ''}">${erbij.length}/${NAMEN.length} erbij</span>
+      <span class="list-item__sub">${esc(sub)}</span>
+      ${niet.length ? `<span class="list-item__sub waarschuw">${ic('alert')} Kan niet: ${esc(niet.join(', '))}</span>` : ''}</span></a>`;
+  };
+}
+
+async function schermRep(i) {
+  const [rt, bt, paden] = await Promise.all([readFile(REPETITIES), readFile(BESCHIKBAAR), listDir(NUMMERS)]);
+  const o = parseOptredens(rt)[i];
+  if (!o) { view.innerHTML = '<a class="back" href="#agenda">‹ agenda</a><p class="empty">Deze repetitie bestaat niet meer.</p>'; return; }
+  const nk = parseNietKunnen(bt);
+  const ik = naam();
+  const erbij = namenLijst(o.v.Erbij);
+  const niet = [...new Set([...namenLijst(o.v['Kan niet']), ...wieKanNiet(nk, o.datum)])];
+  const onbekend = NAMEN.filter((n) => !erbij.includes(n) && !niet.includes(n));
+  const oefenen = lijstVan(o.v.Oefenen);
+  const songLink = songLinker(paden);
+  const toekomst = o.datum >= vandaagIso();
+  const velden = ['Tijd', 'Plaats', 'Opmerking'].filter((k) => o.v[k])
+    .map((k) => `<div class="card__field"><span class="card__label">${k}</span>${inline(o.v[k])}</div>`).join('');
+  view.innerHTML = `
+    <a class="back" href="#agenda">‹ agenda</a>
+    <div class="gigkop">${datumBlok(o.datum)}<div><h1>${esc(o.naam)}</h1><p class="muted">${esc(datumKort(o.datum))} · ${esc(wanneerTekst(o.datum))}</p></div></div>
+    ${velden ? `<div class="card">${velden}</div>` : ''}
+    <h2>Wie is erbij</h2>
+    <div class="card">
+      <div class="card__field"><span class="card__label">Erbij</span>${erbij.length ? esc(erbij.join(', ')) : '<span class="muted">nog niemand</span>'}</div>
+      ${niet.length ? `<div class="card__field"><span class="card__label">Kan niet</span>${esc(niet.join(', '))}</div>` : ''}
+      ${onbekend.length ? `<div class="card__field"><span class="card__label">Nog niets gezegd</span>${esc(onbekend.join(', '))}</div>` : ''}
+    </div>
+    ${toekomst && ik ? `<div class="btnrow"><button class="btn${erbij.includes(ik) ? '' : ' btn--ghost'}" id="ikJa">${ic('check')} Ik ben erbij</button><button class="btn${niet.includes(ik) ? '' : ' btn--ghost'}" id="ikNee">${ic('x')} Ik kan niet</button></div>` : ''}
+    <h2>Wat we oefenen</h2>
+    ${oefenen.length ? `<ol class="setlist">${oefenen.map((s) => `<li>${songLink(s)}</li>`).join('')}</ol>` : '<p class="muted">Nog niets gekozen. Zet het erin via Aanpassen.</p>'}
+    <div class="btnrow">
+      ${oefenen.length ? `<a class="btn" href="#podium:rep:${i}">${ic('mic')} Teksten groot</a>` : ''}
+      ${o.v.Plaats ? `<a class="btn btn--ghost" href="${esc(routeLink(o.v.Plaats))}" target="_blank" rel="noopener">${ic('pin')} Route</a>` : ''}
+      ${toekomst ? `<button class="btn btn--ghost" id="ics">${ic('calendar-plus')} In mijn agenda</button>` : ''}
+      <a class="btn btn--ghost" href="#agenda:rep-bewerk:${i}">${ic('pen')} Aanpassen</a>
+    </div>`;
+  $('#ics')?.addEventListener('click', () => icsDownload({ ...o, v: { ...o.v, Setlist: o.v.Oefenen } }));
+  const zet = (ja) => zetAanwezig({ bestand: REPETITIES, start: REP_START, o, veldJa: 'Erbij', ja, bericht: `${ik} ${ja ? 'is erbij' : 'kan niet'}: repetitie ${o.datum}` });
+  $('#ikJa')?.addEventListener('click', () => zet(true));
+  $('#ikNee')?.addEventListener('click', () => zet(false));
+}
+
+async function schermRepBewerk(i) {
+  const lijst = parseOptredens(await readFile(REPETITIES));
+  const vorige = lijst[lijst.length - 1];
+  const o = i === null ? { datum: '', naam: 'Repetitie', kop: '', v: { Tijd: vorige?.v.Tijd || '', Plaats: vorige?.v.Plaats || '' } } : lijst[i];
+  if (!o) { location.hash = 'agenda'; return; }
+  const nummers = (await listDir(NUMMERS)).filter((p) => !/README\.md$/i.test(p)).map((p) => basename(p).replace(/\.md$/, ''));
+  view.innerHTML = `
+    <a class="back" href="${i === null ? '#agenda' : '#agenda:rep:' + i}">‹ terug</a>
+    <h1>${i === null ? 'Nieuwe repetitie' : 'Repetitie aanpassen'}</h1>
+    <label class="label" for="r-datum">Datum</label>
+    <input id="r-datum" class="field" type="date" value="${esc(o.datum)}">
+    ${i === null ? '<div class="label">Herhalen</div><div class="person-pick" id="r-herhaal"></div>' : ''}
+    <label class="label" for="r-tijd">Tijd</label>
+    <input id="r-tijd" class="field" type="text" maxlength="40" value="${esc(o.v.Tijd || '')}" placeholder="Bijvoorbeeld: 19:30 tot 22:00">
+    <label class="label" for="r-plaats">Plaats</label>
+    <input id="r-plaats" class="field" type="text" maxlength="100" value="${esc(o.v.Plaats || '')}" placeholder="Oefenruimte en plaats">
+    <label class="label" for="r-oef">Wat we oefenen <span class="hulp">· één nummer per regel, of tik hieronder</span></label>
+    <textarea id="r-oef" class="field" rows="5">${esc(lijstVan(o.v.Oefenen).join('\n'))}</textarea>
+    <div class="songchips">${nummers.map((n) => `<button type="button" class="chip" data-song="${esc(n)}">${ic('plus')} ${esc(n)}</button>`).join('')}</div>
+    <label class="label" for="r-opm">Opmerking</label>
+    <input id="r-opm" class="field" type="text" maxlength="200" value="${esc(o.v.Opmerking || '')}">
+    <div class="btnrow"><button class="btn" id="r-opslaan">Opslaan</button>${i === null ? '' : `<button class="btn btn--ghost" id="r-weg">${ic('trash')} Weghalen</button>`}</div>`;
+  const herhaal = i === null ? keuzeKnoppen($('#r-herhaal'), ['Eén keer', 'Elke week, 4x', 'Elke week, 8x', 'Om de week, 4x']) : () => [];
+  if (i === null) view.querySelector('#r-herhaal [data-k]').click();
+  view.querySelectorAll('[data-song]').forEach((b) => b.addEventListener('click', () => {
+    const ta = $('#r-oef');
+    ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + b.dataset.song;
+  }));
+  $('#r-weg')?.addEventListener('click', async () => {
+    if (!confirm('Deze repetitie weghalen?')) return;
+    try {
+      await updateFile(REPETITIES, (oud) => {
+        const delen = (oud || '').replace(/\r\n/g, '\n').split(/^(?=### )/m).filter((d) => d.split('\n')[0].trim() !== o.kop);
+        return delen.join('').replace(/\n{3,}/g, '\n\n').trimEnd().split('\n').join(nlRegel(oud)) + nlRegel(oud);
+      }, `Repetitie ${o.datum} weggehaald door ${wie()}`);
+      toast('Weggehaald');
+      location.hash = 'agenda';
+    } catch { toast('Opslaan lukte niet. Heb je internet?'); }
+  });
+  $('#r-opslaan').addEventListener('click', async () => {
+    const datum = $('#r-datum').value;
+    if (!datum) return toast('Kies een datum');
+    const basis = { ...o, v: { ...o.v } };
+    const zet = (k, val) => { if (val) basis.v[k] = val; else delete basis.v[k]; };
+    zet('Tijd', eenRegel($('#r-tijd').value));
+    zet('Plaats', eenRegel($('#r-plaats').value));
+    zet('Oefenen', $('#r-oef').value.split('\n').map(eenRegel).filter(Boolean).join(', '));
+    zet('Opmerking', eenRegel($('#r-opm').value));
+    const keuze = herhaal()[0] || 'Eén keer';
+    const aantal = /8x/.test(keuze) ? 8 : /4x/.test(keuze) ? 4 : 1;
+    const stap = /Om de week/.test(keuze) ? 14 : 7;
+    const datums = Array.from({ length: aantal }, (_, k) => { const d = new Date(datum + 'T12:00'); d.setDate(d.getDate() + k * stap); return isoDag(d); });
+    $('#r-opslaan').disabled = true;
+    try {
+      await updateFile(REPETITIES, (oud) => {
+        let txt = oud || REP_START;
+        datums.forEach((d, k) => {
+          const blok = { ...basis, datum: d, v: { ...basis.v } };
+          if (k > 0) { delete blok.v.Erbij; delete blok.v['Kan niet']; }
+          txt = zetOptreden(txt, k === 0 ? o.kop : '', blok);
+        });
+        return txt;
+      }, `${o.kop ? 'Repetitie aangepast' : aantal > 1 ? aantal + ' repetities gepland' : 'Repetitie gepland'} door ${wie()} (${datum})`);
+      toast(aantal > 1 ? `${aantal} repetities gepland ✓` : 'Opgeslagen ✓');
+      const idx = parseOptredens(mem.get(REPETITIES)).findIndex((x) => x.datum === datum);
+      location.hash = idx >= 0 ? 'agenda:rep:' + idx : 'agenda';
+    } catch {
+      $('#r-opslaan').disabled = false;
+      toast('Opslaan lukte niet. Heb je internet?');
+    }
+  });
+}
+
+/* ---------- Podiummodus: setlist en teksten groot, werkt offline ---------- */
+let wakeLock = null;
+function podiumUit() {
+  document.body.classList.remove('podium');
+  try { wakeLock?.release(); } catch { /* al los */ }
+  wakeLock = null;
+}
+
+async function schermPodium(arg) {
+  const [soort, nr] = (arg || '').split(':');
+  const rep = soort === 'rep';
+  const terug = rep ? `#agenda:rep:${nr}` : `#agenda:${nr}`;
+  const o = parseOptredens(await readFile(rep ? REPETITIES : OPTREDENS))[+nr];
+  const lijst = lijstVan(rep ? o?.v.Oefenen : o?.v.Setlist);
+  if (!o || !lijst.length) { view.innerHTML = `<a class="back" href="${terug}">‹ terug</a><p class="empty">Er staat nog geen setlist in.</p>`; return; }
+  const nummers = await alleNummers(); // leest alle teksten: daarna werken ze ook offline
+  const sleutel = (x) => x.toLowerCase().trim();
+  const vind = (s) => nummers.find((x) => sleutel(x.titel) === sleutel(s) || sleutel(basename(x.pad).replace(/\.md$/, '')) === sleutel(s));
+  document.body.classList.add('podium');
+  const LSG = 'ne_podium_grootte';
+  let pos = -1;
+  const teken = () => {
+    if (pos < 0) {
+      view.innerHTML = `
+        <div class="podium__balk"><a class="podium__knop" href="${terug}">${ic('x')} Sluiten</a><span class="podium__naam">${esc(o.naam)}</span></div>
+        <ol class="podium__lijst">${lijst.map((s, k) => `<li><button data-pos="${k}"><span>${esc(s)}</span>${vind(s)?.tekst ? '' : '<small>geen tekst</small>'}</button></li>`).join('')}</ol>
+        <p class="muted klein">Tik op een nummer voor de tekst. Het scherm blijft aan. Heb je dit één keer geopend, dan werkt het ook zonder internet.</p>`;
+      view.querySelectorAll('[data-pos]').forEach((b) => b.addEventListener('click', () => { pos = +b.dataset.pos; teken(); }));
+    } else {
+      const s = lijst[pos];
+      const n = vind(s);
+      const grootte = +localStorage.getItem(LSG) || 1.5;
+      view.innerHTML = `
+        <div class="podium__balk"><button class="podium__knop" id="p-lijst">‹ Lijst</button><span class="podium__naam">${pos + 1} / ${lijst.length}</span>
+          <span class="podium__maat"><button class="podium__knop" id="p-klein" aria-label="Kleiner">${ic('minus')}</button><button class="podium__knop" id="p-groot" aria-label="Groter">${ic('plus')}</button></span></div>
+        <h1 class="podium__titel">${esc(s)}</h1>
+        <div class="podium__tekst" style="font-size:${grootte}rem">${n?.tekst ? esc(n.tekst) : n?.notities ? '<span class="card__label">Notities (nog geen tekst)</span>\n' + esc(n.notities) : '<span class="muted">Nog geen tekst voor dit nummer.</span>'}</div>
+        <div class="podium__nav">
+          <button id="p-vorige" ${pos === 0 ? 'disabled' : ''}>‹ ${esc(lijst[pos - 1] || '')}</button>
+          <button id="p-volgende" ${pos === lijst.length - 1 ? 'disabled' : ''}>${esc(lijst[pos + 1] || '')} ›</button>
+        </div>`;
+      $('#p-lijst').addEventListener('click', () => { pos = -1; teken(); });
+      $('#p-vorige').addEventListener('click', () => { pos--; teken(); });
+      $('#p-volgende').addEventListener('click', () => { pos++; teken(); });
+      const maat = (d) => { localStorage.setItem(LSG, String(Math.min(3.5, Math.max(0.9, grootte + d)))); teken(); };
+      $('#p-klein').addEventListener('click', () => maat(-0.2));
+      $('#p-groot').addEventListener('click', () => maat(0.2));
+    }
+    window.scrollTo(0, 0);
+  };
+  teken();
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { wakeLock = null; }
+}
+
+/* ---------- Kas: gages en kosten ---------- */
+const bedragVan = (s) => {
+  const t = String(s || '').replace(/[€\s]/g, '');
+  const n = parseFloat(/,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, ''));
+  return Number.isFinite(n) ? n : 0;
+};
+const euro = (n) => n.toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' });
+function parseKas(txt) {
+  return (txt || '').replace(/\r/g, '').split('\n')
+    .filter((r) => /^\s*\|/.test(r) && !/^\s*\|?\s*:?-{2,}/.test(r))
+    .map((r) => { const c = cells(r); return { raw: r, datum: c[0] || '', wat: c[1] || '', bedrag: bedragVan(c[2]), wie: c[3] || 'Pot', verrekend: /^ja/i.test(c[4] || '') }; })
+    .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.datum));
+}
+const kasOpen = (r) => !/^pot$/i.test(r.wie) && !r.verrekend;
+
+async function schermKas(arg) {
+  if (arg === 'nieuw') return schermKasNieuw();
+  const rijen = parseKas(await readFile(KAS));
+  const saldo = rijen.reduce((s, r) => s + r.bedrag, 0);
+  const inPot = rijen.filter((r) => !kasOpen(r)).reduce((s, r) => s + r.bedrag, 0);
+  const jaar = vandaagIso().slice(0, 4);
+  const ditJaar = rijen.filter((r) => r.datum.startsWith(jaar));
+  const binnen = ditJaar.filter((r) => r.bedrag > 0).reduce((s, r) => s + r.bedrag, 0);
+  const uit = ditJaar.filter((r) => r.bedrag < 0).reduce((s, r) => s + r.bedrag, 0);
+  const perPersoon = {};
+  rijen.filter(kasOpen).forEach((r) => { perPersoon[r.wie] = (perPersoon[r.wie] || 0) + r.bedrag; });
+  const open = Object.entries(perPersoon).filter(([, b]) => Math.abs(b) >= 0.005);
+  view.innerHTML = `
+    <a class="back" href="#meer">‹ meer</a>
+    <h1>${ic('wallet')} Kas</h1>
+    <div class="card kas__saldo"><span class="card__label">Saldo van de band</span><b class="${saldo < 0 ? 'min' : ''}">${euro(saldo)}</b>
+      <span class="list-item__sub">Nu in de pot: ${euro(inPot)}${open.length ? '. De rest staat nog open bij bandleden.' : ''}</span></div>
+    <div class="kas__jaar"><div class="card"><span class="card__label">Binnen in ${jaar}</span>${euro(binnen)}</div><div class="card"><span class="card__label">Uitgegeven in ${jaar}</span>${euro(-uit)}</div></div>
+    <div class="btnrow"><a class="btn" href="#kas:nieuw">${ic('plus')} Gage of kosten</a></div>
+    ${open.length ? `<h2>Nog verrekenen</h2><div class="card">${open.map(([w, b]) => `<div class="card__field">${b < 0 ? `De pot moet <strong>${esc(w)}</strong> nog ${euro(-b)} terugbetalen` : `<strong>${esc(w)}</strong> heeft nog ${euro(b)} van de band (moet in de pot)`}</div>`).join('')}</div>` : ''}
+    <h2>Alles</h2>
+    ${rijen.length ? [...rijen].reverse().map((r) => `
+      <div class="kas__rij">
+        <span class="kas__wat">${esc(r.wat)}<span class="list-item__sub">${esc(datumKort(r.datum))} · ${esc(r.wie)}${kasOpen(r) ? ' · <span class="waarschuw">nog verrekenen</span>' : ''}</span></span>
+        <b class="${r.bedrag < 0 ? 'min' : 'plus'}">${r.bedrag > 0 ? '+' : ''}${euro(r.bedrag)}</b>
+        <span class="kas__acties">${kasOpen(r) ? `<button class="btn btn--ghost btn--small" data-verreken="${esc(r.raw)}">${ic('check')} Verrekend</button>` : ''}<button class="nk__x" data-weg="${esc(r.raw)}" aria-label="Weghalen">×</button></span>
+      </div>`).join('') : '<p class="muted">Nog niets ingevuld. Begin met de gage van het laatste optreden.</p>'}
+    <p class="muted klein">Staat in marketing/KAS.md. Claude leest mee, maar verandert niets aan de kas.</p>`;
+  const wijzigRegel = async (raw, nieuw, bericht) => {
+    try {
+      await updateFile(KAS, (oud) => (oud || '').split(/\r?\n/).flatMap((r) => (r.trim() === raw.trim() ? (nieuw === null ? [] : [nieuw]) : [r])).join(nlRegel(oud)), bericht);
+      toast('Opgeslagen ✓');
+      render();
+    } catch { toast('Opslaan lukte niet. Heb je internet?'); }
+  };
+  view.querySelectorAll('[data-verreken]').forEach((b) => b.addEventListener('click', () => {
+    const c = cells(b.dataset.verreken);
+    while (c.length < 5) c.push('');
+    c[4] = 'ja';
+    wijzigRegel(b.dataset.verreken, '| ' + c.slice(0, 5).join(' | ') + ' |', `Kas: verrekend door ${wie()}`);
+  }));
+  view.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', () => {
+    if (confirm('Deze regel uit de kas halen?')) wijzigRegel(b.dataset.weg, null, `Kas: regel weggehaald door ${wie()}`);
+  }));
+}
+
+function schermKasNieuw() {
+  const pre = JSON.parse(sessionStorage.getItem('ne_prefill_kas') || 'null') || {};
+  sessionStorage.removeItem('ne_prefill_kas');
+  view.innerHTML = `
+    <a class="back" href="#kas">‹ kas</a>
+    <h1>Gage of kosten</h1>
+    <div class="label">Wat is het?</div>
+    <div class="person-pick" id="k-soort"></div>
+    <label class="label" for="k-bedrag">Bedrag in euro</label>
+    <input id="k-bedrag" class="field" type="text" inputmode="decimal" maxlength="12" placeholder="Bijvoorbeeld: 150 of 24,50">
+    <label class="label" for="k-wat">Omschrijving</label>
+    <input id="k-wat" class="field" type="text" maxlength="80" value="${esc(pre.wat || '')}" placeholder="Bijvoorbeeld: gage Atlantic Jam, nieuwe snaren, flyers">
+    <label class="label" for="k-datum">Datum</label>
+    <input id="k-datum" class="field" type="date" value="${esc(pre.datum || vandaagIso())}">
+    <div class="label" id="k-wielabel">Wie kreeg het geld?</div>
+    <div class="person-pick" id="k-wie"></div>
+    <p class="muted klein">Kies "Pot" als het via de bandpot ging. Kies een naam als iemand het geld kreeg of voorschoot: dan zie je in de kas wat er nog verrekend moet worden.</p>
+    <button class="btn" id="k-opslaan">Opslaan</button>`;
+  const soort = keuzeKnoppen($('#k-soort'), ['Gage of inkomsten', 'Kosten']);
+  const wieK = keuzeKnoppen($('#k-wie'), ['Pot', ...NAMEN]);
+  $('#k-soort').addEventListener('click', () => { $('#k-wielabel').textContent = soort()[0] === 'Kosten' ? 'Wie betaalde?' : 'Wie kreeg het geld?'; });
+  view.querySelector(`#k-soort [data-k="${pre.soort === 'kosten' ? 'Kosten' : 'Gage of inkomsten'}"]`).click();
+  view.querySelector('#k-wie [data-k="Pot"]').click();
+  $('#k-opslaan').addEventListener('click', async () => {
+    const bedrag = Math.abs(bedragVan($('#k-bedrag').value));
+    const wat = eenRegel($('#k-wat').value).replace(/\|/g, '/');
+    const datum = $('#k-datum').value;
+    if (!bedrag) return toast('Vul een bedrag in');
+    if (!wat) return toast('Vul een omschrijving in');
+    if (!datum) return toast('Kies een datum');
+    const min = soort()[0] === 'Kosten';
+    const w = wieK()[0] || 'Pot';
+    const regel = `| ${datum} | ${wat} | ${min ? '-' : '+'}${bedrag.toFixed(2).replace('.', ',')} | ${w} | ${w === 'Pot' ? 'ja' : ''} |`;
+    $('#k-opslaan').disabled = true;
+    try {
+      await updateFile(KAS, (oud) => {
+        const nl = nlRegel(oud);
+        const r = (oud || KAS_START).replace(/\r\n/g, '\n').replace(/\s*$/, '').split('\n');
+        let laatste = -1;
+        r.forEach((x, k) => { if (/^\s*\|/.test(x)) laatste = k; });
+        if (laatste < 0) { r.push('', '| Datum | Omschrijving | Bedrag | Wie | Verrekend |', '|---|---|---|---|---|'); laatste = r.length - 1; }
+        r.splice(laatste + 1, 0, regel);
+        return r.join(nl) + nl;
+      }, `Kas: ${min ? 'kosten' : 'inkomsten'} ${wat} (${wie()})`);
+      toast('Opgeslagen ✓');
+      location.hash = 'kas';
+    } catch {
+      $('#k-opslaan').disabled = false;
+      toast('Opslaan lukte niet. Heb je internet?');
+    }
+  });
+}
+
+const TAB_VAN = { kas: 'meer', podium: 'agenda',  doc: 'meer', installeren: 'meer', versturen: 'meer', bericht: 'meer', kansen: 'meer', mail: 'meer', nieuw: 'taken', insturen: 'start', nummer: 'muziek', 'nummer-bewerk': 'muziek', beeld: 'muziek' };
 
 async function render() {
   const hash = decodeURIComponent(location.hash.slice(1)) || 'start';
   const [tab, ...restDelen] = hash.split(':');
   const arg = restDelen.join(':');
+  podiumUit();
   document.querySelectorAll('#tabs button').forEach((b) => {
     const actief = b.dataset.tab === (TAB_VAN[tab] || tab);
     b.classList.toggle('active', actief);
@@ -1712,6 +2059,8 @@ async function render() {
     else if (tab === 'nummer-bewerk') await schermNummerBewerk(arg);
     else if (tab === 'beeld') await schermBeeld(arg);
     else if (tab === 'mail') schermMail();
+    else if (tab === 'kas') await schermKas(arg);
+    else if (tab === 'podium') await schermPodium(arg);
     else if (tab === 'versturen') await schermVersturen(arg);
     else if (tab === 'bericht') await schermBericht();
     else if (tab === 'kansen') await schermDoc(M + 'KANSEN.md', true);
@@ -1757,7 +2106,7 @@ document.addEventListener('click', (e) => {
   if (b) { e.preventDefault(); kopieer(b.dataset.copy); }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && token() && Date.now() - laatsteLaad > 5 * 60 * 1000) { mem.clear(); render(); }
+  if (document.visibilityState === 'visible' && token() && !document.body.classList.contains('podium') && Date.now() - laatsteLaad > 5 * 60 * 1000) { mem.clear(); render(); }
 });
 window.addEventListener('hashchange', render);
 

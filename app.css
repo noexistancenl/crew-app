@@ -219,3 +219,33 @@ h1 .ic { color: var(--rood); vertical-align: -.12em; }
 .minitaak .ic, li > .ic:first-child { color: var(--grijs); }
 .waarschuw .ic { color: var(--rood); }
 .toast .ic { color: #6fcf6f; }
+
+/* v11: repetities, podiummodus en kas */
+body.podium .top, body.podium .tabs, body.podium .fab { display: none !important; }
+body.podium { background: #000; }
+body.podium .view { padding-top: .6rem; padding-bottom: 2rem; max-width: none; }
+.podium__balk { display: flex; align-items: center; justify-content: space-between; gap: .5rem; position: sticky; top: 0; background: #000; padding: .4rem 0; z-index: 5; }
+.podium__naam { color: var(--grijs); font-size: .9rem; text-align: center; flex: 1; }
+.podium__maat { display: flex; gap: .4rem; }
+.podium__knop { background: var(--vlak); border: 1px solid var(--lijn); color: var(--papier); border-radius: 10px; padding: .55rem .75rem; font: inherit; font-size: .95rem; text-decoration: none; display: inline-flex; align-items: center; gap: .3rem; }
+.podium__lijst { list-style: none; counter-reset: p; padding: 0; margin: 1rem 0; }
+.podium__lijst li { counter-increment: p; margin: 0 0 .5rem; }
+.podium__lijst button { width: 100%; text-align: left; background: var(--vlak); border: 1px solid var(--lijn); color: var(--papier); border-radius: 14px; padding: 1rem; font-family: "Anton", sans-serif; font-size: 1.7rem; letter-spacing: .02em; display: flex; align-items: baseline; gap: .7rem; }
+.podium__lijst button::before { content: counter(p); color: var(--rood); min-width: 1.4em; }
+.podium__lijst small { font-family: "Archivo", sans-serif; font-size: .75rem; color: var(--grijs); margin-left: auto; }
+.podium__titel { font-size: 2.3rem; margin: .8rem 0 1rem; }
+.podium__tekst { white-space: pre-wrap; line-height: 1.5; font-weight: 600; color: var(--papier); }
+.podium__nav { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: 2rem; }
+.podium__nav button { background: var(--vlak); border: 1px solid var(--lijn); color: var(--papier); border-radius: 14px; padding: 1.1rem .8rem; font: inherit; font-weight: 700; min-height: 3.5rem; }
+.podium__nav button:last-child { text-align: right; }
+.podium__nav button:disabled { opacity: .3; }
+.kas__saldo b { display: block; font-family: "Anton", sans-serif; font-size: 2.4rem; margin: .2rem 0; }
+.kas__jaar { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.kas__jaar .card { margin: .6rem 0; font-weight: 700; }
+.kas__rij { display: grid; grid-template-columns: 1fr auto; gap: .2rem .6rem; padding: .7rem 0; border-bottom: 1px solid var(--lijn); }
+.kas__rij b { text-align: right; white-space: nowrap; }
+.kas__acties { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: .4rem; align-items: center; }
+.kas__acties:empty { display: none; }
+b.plus { color: #6fcf6f; }
+b.min, .kas__saldo b.min { color: var(--rood); }
+html:has(body.podium) { background: #000; }
