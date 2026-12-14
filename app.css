@@ -249,3 +249,9 @@ body.podium .view { padding-top: .6rem; padding-bottom: 2rem; max-width: none; }
 b.plus { color: #6fcf6f; }
 b.min, .kas__saldo b.min { color: var(--rood); }
 html:has(body.podium) { background: #000; }
+
+/* v12: vragen beantwoorden */
+.vraag .btn--small { margin-top: .6rem; }
+.antwoorden { margin-top: .6rem; border-left: 3px solid var(--rood); padding-left: .7rem; }
+.antw { margin: .4rem 0; font-size: .93rem; }
+.vraag__form { margin-top: .5rem; }

@@ -843,7 +843,7 @@ function schermMeer() {
     <a class="list-item" href="#kansen">${ic('star')} Kansen<span class="list-item__sub">Optredens, jams en oproepen die Claude vond</span></a>
     <a class="list-item" href="#insturen">${ic('plus')} Insturen<span class="list-item__sub">Taak, idee, cijfers of verslag van een optreden</span></a>
     <h2>Lijsten</h2>
-    ${DOCS.map((d) => `<a class="list-item" href="#doc:${encodeURIComponent(d.path)}">${esc(d.titel)}<span class="list-item__sub">${esc(d.sub)}</span></a>`).join('')}
+    ${DOCS.map((d) => `<a class="list-item" href="${d.path === NODIG ? '#vragen' : '#doc:' + encodeURIComponent(d.path)}">${esc(d.titel)}<span class="list-item__sub">${esc(d.sub)}</span></a>`).join('')}
     <h2>Instellingen</h2>
     <p>Je bent: <strong>${esc(naam() || 'nog niet gekozen')}</strong></p>
     <div class="btnrow">
@@ -1132,7 +1132,7 @@ async function schermOptreden(o, i, nk) {
     <div class="btnrow">
       ${o.v.Plaats ? `<a class="btn btn--ghost" href="${esc(routeLink(o.v.Plaats))}" target="_blank" rel="noopener">${ic('pin')} Route</a>` : ''}
       ${toekomst ? '<button class="btn btn--ghost" id="ics">' + ic('calendar-plus') + ' In mijn agenda</button>' : ''}
-      ${setlist.length ? `<a class="btn" href="#podium:opt:${i}">${ic('mic')} Podiummodus</a>` : ''}
+      <a class="btn" href="#podium:opt:${i}">${ic('mic')} Podiummodus</a>
       <a class="btn btn--ghost" href="#agenda:bewerk:${i}">${ic('pen')} Aanpassen</a>
       <button class="btn btn--ghost" id="kasGig">${ic('wallet')} Gage of kosten</button>
       ${!toekomst || dagVerschil(o.datum) === 0 ? '<button class="btn" id="verslag">' + ic('guitar') + ' Verslag insturen</button>' : ''}
@@ -1430,7 +1430,7 @@ async function schermMuziek() {
     : '<p class="muted">Nog geen beelden. Upload de beste clip van de repetitie of het laatste optreden.</p>';
   view.innerHTML = `
     <h1>Muziek</h1>
-    <div class="btnrow"><a class="btn" href="#beeld:nieuw">${ic('upload')} Video of foto uploaden</a><a class="btn btn--ghost" href="#nummer-bewerk:">${ic('plus')} Nummer</a></div>
+    <div class="btnrow"><a class="btn" href="#podium:alle">${ic('mic')} Podiummodus</a><a class="btn" href="#beeld:nieuw">${ic('upload')} Video of foto uploaden</a><a class="btn btn--ghost" href="#nummer-bewerk:">${ic('plus')} Nummer</a></div>
     <h2>Beelden</h2>
     ${beelden}
     <h2>Eigen nummers</h2>
@@ -1660,9 +1660,9 @@ function boekingVerstuurd(oud, bestand) {
 /* ---------- Startscherm ---------- */
 async function schermStart() {
   if (!naam()) return kiesNaam('#start');
-  const [takenTxt, ot, bt, wb, kt, inbox, concepten, rt] = await Promise.all([
+  const [takenTxt, ot, bt, wb, kt, inbox, concepten, rt, nodigTxt] = await Promise.all([
     readFile(M + 'TAKEN.md'), readFile(OPTREDENS), readFile(BESCHIKBAAR), readFile(M + 'WEEKBERICHT.md'),
-    readFile(M + 'KANSEN.md'), readFile(INBOX), listDir(M + 'concepten'), readFile(REPETITIES)]);
+    readFile(M + 'KANSEN.md'), readFile(INBOX), listDir(M + 'concepten'), readFile(REPETITIES), readFile(NODIG)]);
   const nk = parseNietKunnen(bt);
   const v = vandaagIso();
   const lijst = parseOptredens(ot);
@@ -1670,6 +1670,8 @@ async function schermStart() {
   const volgende = lijst[volgendeIdx];
   const mijn = mijnOpenTaken() || [];
   const repLijst = parseOptredens(rt);
+  const nodig = parseNodig(nodigTxt);
+  const nogNiet = nodig.vragen.filter((q) => !nodig.antw.some((a) => a.sleutel === q.sleutel && a.wie.toLowerCase() === naam().toLowerCase())).length;
   const repIdx = repLijst.findIndex((o) => o.datum >= v);
   const rep = repLijst[repIdx];
   const repStatus = rep ? (namenLijst(rep.v.Erbij).includes(naam()) ? 'je bent erbij' : namenLijst(rep.v['Kan niet']).includes(naam()) ? 'je kunt niet' : 'ben jij erbij? tik om het te zeggen') : '';
@@ -1702,6 +1704,7 @@ async function schermStart() {
     ${mijn.length ? mijn.slice(0, 3).map((t) => `<div class="minitaak">${ic('square')} ${inline(t.text)}</div>`).join('') + `<a class="meerlink" href="#taken">${mijn.length > 3 ? `Alle ${mijn.length} taken` : 'Naar je taken'} ›</a>` : '<p class="muted">Geen open taken. Lekker.</p>'}
     ${teVersturen ? `<a class="list-item accent" href="#versturen">${ic('mail')} ${teVersturen} ${teVersturen === 1 ? 'mail of aanmelding staat' : 'mails en aanmeldingen staan'} klaar<span class="list-item__sub">Tekst klaar, alleen nog versturen${naam() === 'Joey' ? '' : ' (Joey)'}</span></a>` : ''}
     ${week ? `<a class="list-item" href="#bericht">${ic('quote')} Weekbericht ${weekNieuw ? '<span class="chip chip--rood">nieuw</span>' : ''}<span class="list-item__sub">${esc(week.titel)}</span></a>` : ''}
+    ${nogNiet ? `<a class="list-item" href="#vragen">${ic('pen')} Nodig van de band<span class="list-item__sub">${nogNiet} ${nogNiet === 1 ? 'vraag' : 'vragen'} waar jij nog niet op antwoordde</span></a>` : ''}
     ${deadlines.length ? `<h2>Deadlines</h2>${deadlines.map((d) => `<div class="minitaak"><strong>${inline(d.wanneer)}</strong> · ${inline(d.wat)}</div>`).join('')}<a class="meerlink" href="#agenda">Agenda ›</a>` : ''}
     ${open.length ? `<p class="muted">${ic('inbox')} ${open.length} ${open.length === 1 ? 'inzending wacht' : 'inzendingen wachten'} op Claude. <a href="#insturen">Bekijk</a></p>` : ''}
     <p class="muted klein">${concepten.length} teksten in Versturen · <a href="#kansen">Kansen</a> · <a href="#meer">Meer</a></p>`;
@@ -1784,7 +1787,7 @@ async function schermRep(i) {
     <h2>Wat we oefenen</h2>
     ${oefenen.length ? `<ol class="setlist">${oefenen.map((s) => `<li>${songLink(s)}</li>`).join('')}</ol>` : '<p class="muted">Nog niets gekozen. Zet het erin via Aanpassen.</p>'}
     <div class="btnrow">
-      ${oefenen.length ? `<a class="btn" href="#podium:rep:${i}">${ic('mic')} Teksten groot</a>` : ''}
+      <a class="btn" href="#podium:rep:${i}">${ic('mic')} Podiummodus</a>
       ${o.v.Plaats ? `<a class="btn btn--ghost" href="${esc(routeLink(o.v.Plaats))}" target="_blank" rel="noopener">${ic('pin')} Route</a>` : ''}
       ${toekomst ? `<button class="btn btn--ghost" id="ics">${ic('calendar-plus')} In mijn agenda</button>` : ''}
       <a class="btn btn--ghost" href="#agenda:rep-bewerk:${i}">${ic('pen')} Aanpassen</a>
@@ -1879,11 +1882,15 @@ function podiumUit() {
 async function schermPodium(arg) {
   const [soort, nr] = (arg || '').split(':');
   const rep = soort === 'rep';
-  const terug = rep ? `#agenda:rep:${nr}` : `#agenda:${nr}`;
-  const o = parseOptredens(await readFile(rep ? REPETITIES : OPTREDENS))[+nr];
-  const lijst = lijstVan(rep ? o?.v.Oefenen : o?.v.Setlist);
-  if (!o || !lijst.length) { view.innerHTML = `<a class="back" href="${terug}">‹ terug</a><p class="empty">Er staat nog geen setlist in.</p>`; return; }
+  const alle = soort === 'alle';
+  const terug = alle ? '#muziek' : rep ? `#agenda:rep:${nr}` : `#agenda:${nr}`;
   const nummers = await alleNummers(); // leest alle teksten: daarna werken ze ook offline
+  const o = alle ? { naam: 'Alle nummers', v: {} } : parseOptredens(await readFile(rep ? REPETITIES : OPTREDENS))[+nr];
+  if (!o) { view.innerHTML = `<a class="back" href="${terug}">‹ terug</a><p class="empty">Dit bestaat niet meer.</p>`; return; }
+  let lijst = lijstVan(rep ? o.v.Oefenen : o.v.Setlist);
+  const geenSetlist = !alle && !lijst.length;
+  if (!lijst.length) lijst = nummers.map((x) => x.titel);
+  if (!lijst.length) { view.innerHTML = `<a class="back" href="${terug}">‹ terug</a><p class="empty">Er staan nog geen nummers in de app.</p>`; return; }
   const sleutel = (x) => x.toLowerCase().trim();
   const vind = (s) => nummers.find((x) => sleutel(x.titel) === sleutel(s) || sleutel(basename(x.pad).replace(/\.md$/, '')) === sleutel(s));
   document.body.classList.add('podium');
@@ -1893,6 +1900,7 @@ async function schermPodium(arg) {
     if (pos < 0) {
       view.innerHTML = `
         <div class="podium__balk"><a class="podium__knop" href="${terug}">${ic('x')} Sluiten</a><span class="podium__naam">${esc(o.naam)}</span></div>
+        ${geenSetlist ? `<p class="muted">Hier staat nog geen setlist, dus je ziet alle nummers. Zet de setlist erin via <a href="${rep ? `#agenda:rep-bewerk:${nr}` : `#agenda:bewerk:${nr}`}">Aanpassen</a>.</p>` : ''}
         <ol class="podium__lijst">${lijst.map((s, k) => `<li><button data-pos="${k}"><span>${esc(s)}</span>${vind(s)?.tekst ? '' : '<small>geen tekst</small>'}</button></li>`).join('')}</ol>
         <p class="muted klein">Tik op een nummer voor de tekst. Het scherm blijft aan. Heb je dit één keer geopend, dan werkt het ook zonder internet.</p>`;
       view.querySelectorAll('[data-pos]').forEach((b) => b.addEventListener('click', () => { pos = +b.dataset.pos; teken(); }));
@@ -2036,7 +2044,104 @@ function schermKasNieuw() {
   });
 }
 
-const TAB_VAN = { kas: 'meer', podium: 'agenda',  doc: 'meer', installeren: 'meer', versturen: 'meer', bericht: 'meer', kansen: 'meer', mail: 'meer', nieuw: 'taken', insturen: 'start', nummer: 'muziek', 'nummer-bewerk': 'muziek', beeld: 'muziek' };
+/* ---------- Nodig van de band: vragen beantwoorden ---------- */
+const NODIG = M + 'NODIG VAN DE BAND.md';
+const ANTW_KOP = '## Antwoorden van de band';
+
+/** Haalt de vragen uit het bestand: rijen van de tabel onder "## Open" en genummerde vragen. */
+function parseNodig(txt) {
+  const regels = (txt || '').replace(/\r/g, '').split('\n');
+  const vragen = [];
+  let sectie = '';
+  let tabelKop = true;
+  for (const r of regels) {
+    const h = r.match(/^##\s+(.+)/);
+    if (h) { sectie = h[1].trim(); tabelKop = true; continue; }
+    if (/^geregeld|^antwoorden/i.test(sectie)) continue;
+    if (/^\s*\|/.test(r)) {
+      if (/^\s*\|?\s*:?-{2,}/.test(r)) continue;
+      if (tabelKop) { tabelKop = false; continue; }
+      const c = cells(r);
+      if (c[0]) vragen.push({ sleutel: eenRegel(c[0].replace(/\*/g, '')).slice(0, 70), tekst: c[0], extra: [c[2] && `Wie: ${c[2]}`, c[3] && `Voor: ${c[3]}`].filter(Boolean).join(' · '), sectie });
+      continue;
+    }
+    const n = r.match(/^\s*(\d+)\.\s+(.+)/);
+    if (n) vragen.push({ sleutel: `Vraag ${n[1]}`, tekst: n[2], extra: '', sectie });
+  }
+  // Antwoorden: "- Sleutel · Naam · datum: tekst"
+  const antw = [];
+  const start = regels.findIndex((r) => r.trim() === ANTW_KOP);
+  if (start >= 0) {
+    for (const r of regels.slice(start + 1)) {
+      if (/^##\s/.test(r)) break;
+      const m = r.match(/^\s*-\s*(.+?)\s*·\s*([^·]+?)\s*·\s*([^:]+?):\s*(.*)$/);
+      if (m) antw.push({ sleutel: m[1].trim(), wie: m[2].trim(), datum: m[3].trim(), tekst: m[4].trim() });
+    }
+  }
+  return { vragen, antw };
+}
+
+async function schermVragen() {
+  const txt = await readFile(NODIG);
+  if (txt === null) { view.innerHTML = '<a class="back" href="#meer">‹ meer</a><p class="empty">Er staan geen vragen open.</p>'; return; }
+  const { vragen, antw } = parseNodig(txt);
+  const sleutels = new Set(vragen.map((v) => v.sleutel));
+  const los = antw.filter((a) => !sleutels.has(a.sleutel));
+  const antwHtml = (lijst) => lijst.map((a) => `<div class="antw"><strong>${esc(a.wie)}</strong> <span class="muted klein">${esc(a.datum)}</span><br>${inline(a.tekst)}</div>`).join('');
+  const groepen = [...new Set(vragen.map((v) => v.sectie))];
+  view.innerHTML = `
+    <a class="back" href="#meer">‹ meer</a>
+    <h1>Nodig van de band</h1>
+    <p class="muted">Tik op <strong>Antwoorden</strong> bij een vraag. Claude leest de antwoorden bij de volgende ronde, werkt het plan bij en zet het op "Geregeld".</p>
+    ${groepen.map((g) => `<h2>${esc(g)}</h2>${vragen.map((v, k) => ({ v, k })).filter(({ v }) => v.sectie === g).map(({ v, k }) => {
+      const mijn = antw.filter((a) => a.sleutel === v.sleutel);
+      return `<div class="card vraag">
+        <div>${inline(v.tekst)}</div>
+        ${v.extra ? `<div class="list-item__sub">${inline(v.extra)}</div>` : ''}
+        ${mijn.length ? `<div class="antwoorden">${antwHtml(mijn)}</div>` : ''}
+        <div class="vraag__form" id="vf-${k}" hidden>
+          <textarea class="field" rows="3" maxlength="1000" placeholder="Jouw antwoord"></textarea>
+          <button class="btn btn--small" data-opslaan="${k}">Opslaan</button>
+        </div>
+        <button class="btn btn--ghost btn--small" data-open="${k}">${ic('pen')} Antwoorden</button>
+      </div>`;
+    }).join('')}`).join('')}
+    ${los.length ? `<h2>Andere antwoorden</h2><div class="card">${antwHtml(los)}</div>` : ''}
+    <details><summary>Het hele bestand</summary><div class="doc">${md(txt)}</div></details>`;
+  view.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => {
+    const f = $('#vf-' + b.dataset.open);
+    f.hidden = false;
+    b.hidden = true;
+    f.querySelector('textarea').focus();
+  }));
+  view.querySelectorAll('[data-opslaan]').forEach((b) => b.addEventListener('click', async () => {
+    const v = vragen[+b.dataset.opslaan];
+    const tekst = eenRegel(b.previousElementSibling.value);
+    if (!tekst) return toast('Typ eerst een antwoord');
+    const regel = `- ${v.sleutel.replace(/·/g, '-')} · ${wie()} · ${nlDatum(isoDag(new Date()))}: ${tekst}`;
+    b.disabled = true;
+    try {
+      await updateFile(NODIG, (oud) => {
+        const nl = nlRegel(oud);
+        const r = (oud || '').replace(/\r\n/g, '\n').replace(/\s*$/, '').split('\n');
+        let i = r.findIndex((x) => x.trim() === ANTW_KOP);
+        if (i < 0) { r.push('', ANTW_KOP, '', 'Wat bandleden in de app antwoordden. Vorm: `- vraag · naam · datum: antwoord`.', ''); i = r.length - 1; }
+        let eind = r.findIndex((x, k) => k > i && /^##\s/.test(x));
+        if (eind < 0) eind = r.length;
+        while (eind > i + 1 && !r[eind - 1].trim()) eind--;
+        r.splice(eind, 0, regel);
+        return r.join(nl) + nl;
+      }, `Antwoord van ${wie()} op: ${v.sleutel}`);
+      toast('Antwoord opgeslagen ✓');
+      render();
+    } catch {
+      b.disabled = false;
+      toast('Opslaan lukte niet. Heb je internet?');
+    }
+  }));
+}
+
+const TAB_VAN = { vragen: 'meer', kas: 'meer', podium: 'agenda',  doc: 'meer', installeren: 'meer', versturen: 'meer', bericht: 'meer', kansen: 'meer', mail: 'meer', nieuw: 'taken', insturen: 'start', nummer: 'muziek', 'nummer-bewerk': 'muziek', beeld: 'muziek' };
 
 async function render() {
   const hash = decodeURIComponent(location.hash.slice(1)) || 'start';
@@ -2060,6 +2165,7 @@ async function render() {
     else if (tab === 'beeld') await schermBeeld(arg);
     else if (tab === 'mail') schermMail();
     else if (tab === 'kas') await schermKas(arg);
+    else if (tab === 'vragen') { if (!naam()) await kiesNaam('#vragen'); else await schermVragen(); }
     else if (tab === 'podium') await schermPodium(arg);
     else if (tab === 'versturen') await schermVersturen(arg);
     else if (tab === 'bericht') await schermBericht();
