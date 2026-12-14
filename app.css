@@ -255,3 +255,13 @@ html:has(body.podium) { background: #000; }
 .antwoorden { margin-top: .6rem; border-left: 3px solid var(--rood); padding-left: .7rem; }
 .antw { margin: .4rem 0; font-size: .93rem; }
 .vraag__form { margin-top: .5rem; }
+
+/* v14: inpaklijst en seintjes */
+.inpak { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .55rem 0; border-bottom: 1px solid var(--lijn); }
+.inpak:last-child { border-bottom: 0; }
+.inpak__vink { flex: 1; display: flex; align-items: center; gap: .6rem; min-width: 12rem; }
+.inpak__vink input { width: 1.35rem; height: 1.35rem; accent-color: var(--rood); }
+.inpak__vink input:checked + span { text-decoration: line-through; color: var(--grijs); }
+.seintje { border-color: var(--rood); }
+.seintje__kop { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.btnrow .field { flex: 1; margin: 0; }
