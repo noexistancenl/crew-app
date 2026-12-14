@@ -185,6 +185,14 @@ async function updateFile(path, wijzig, bericht) {
   }
 }
 
+/** Haalt een bestand weg uit het privé-project. */
+async function deleteFile(path, bericht) {
+  if (lokaal()) { mem.set(path, null); return; }
+  const info = await gh(path);
+  await gh(path, { method: 'DELETE', body: { message: bericht, sha: info.sha, branch: CFG.branch } });
+  mem.set(path, null);
+}
+
 /* ---------- Markdown (veilig: alles wordt eerst ge-escaped) ---------- */
 const safeUrl = (u) => /^(https?:|mailto:)/i.test(u.replace(/&amp;/g, '&'));
 
@@ -1294,7 +1302,7 @@ async function schermNummerBewerk(pad) {
   view.innerHTML = `
     <a class="back" href="${nieuw ? '#muziek' : '#nummer:' + encodeURIComponent(pad)}">‹ terug</a>
     <h1>${nieuw ? 'Nieuw nummer' : esc(n.titel)}</h1>
-    ${nieuw ? `<label class="label" for="n-titel">Titel</label><input id="n-titel" class="field" type="text" maxlength="80" placeholder="Werktitel mag ook">` : ''}
+    <label class="label" for="n-titel">Titel</label><input id="n-titel" class="field" type="text" maxlength="80" value="${esc(n.titel)}" placeholder="Werktitel mag ook">
     <div class="label">Soort</div>
     <div class="person-pick" id="n-soort"></div>
     <input id="n-soort-vrij" class="field" type="text" maxlength="60" value="${esc(n.v.Soort || '')}" placeholder="eigen nummer, of cover (artiest)">
@@ -1311,7 +1319,16 @@ async function schermNummerBewerk(pad) {
     <textarea id="n-tekst" class="field mono" rows="14" placeholder="Couplet 1&#10;...&#10;&#10;Refrein&#10;...">${esc(n.tekst)}</textarea>
     <label class="label" for="n-notities">Notities <span class="hulp">· akkoorden, opbouw, afspraken</span></label>
     <textarea id="n-notities" class="field mono" rows="7">${esc(n.notities)}</textarea>
-    <button class="btn" id="n-opslaan">Opslaan</button>`;
+    <div class="btnrow"><button class="btn" id="n-opslaan">Opslaan</button>${nieuw ? '' : '<button class="btn btn--ghost" id="n-weg">🗑 Verwijderen</button>'}</div>`;
+  $('#n-weg')?.addEventListener('click', async () => {
+    if (!confirm(`"${n.titel}" verwijderen? Tekst en notities zijn dan weg.`)) return;
+    try {
+      await deleteFile(pad, `Nummer verwijderd door ${wie()}: ${n.titel}`);
+      mem.set('dir:' + NUMMERS, (mem.get('dir:' + NUMMERS) || []).filter((x) => x !== pad));
+      toast('Verwijderd');
+      location.hash = 'muziek';
+    } catch { toast('Verwijderen lukte niet. Heb je internet?'); }
+  });
   const vul = (id, waarden) => {
     keuzeKnoppen($(id), waarden);
     $(id).querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { $(id + '-vrij').value = b.dataset.k; }));
@@ -1319,10 +1336,11 @@ async function schermNummerBewerk(pad) {
   vul('#n-soort', ['eigen nummer', 'cover']);
   vul('#n-status', ['idee', 'in de maak', 'tekst af', 'af', 'op de setlist']);
   $('#n-opslaan').addEventListener('click', async () => {
-    const titel = nieuw ? veiligeNaam($('#n-titel').value) : n.titel;
+    const titel = veiligeNaam($('#n-titel').value);
     if (!titel) return toast('Vul een titel in');
-    const doel = nieuw ? `${NUMMERS}/${titel}.md` : pad;
-    if (nieuw && (await readFile(doel)) !== null) return toast('Dat nummer bestaat al');
+    const hernoemd = !nieuw && titel !== n.titel;
+    const doel = nieuw || hernoemd ? `${NUMMERS}/${titel}.md` : pad;
+    if ((nieuw || (hernoemd && doel.toLowerCase() !== pad.toLowerCase())) && (await readFile(doel)) !== null) return toast('Er is al een nummer met die titel');
     const v = { ...n.v };
     const zet = (k, val) => { if (val) v[k] = val; else delete v[k]; };
     zet('Soort', eenRegel($('#n-soort-vrij').value));
@@ -1333,8 +1351,11 @@ async function schermNummerBewerk(pad) {
     const inhoud = nummerBestand({ titel, v, tekst: $('#n-tekst').value, notities: $('#n-notities').value });
     $('#n-opslaan').disabled = true;
     try {
-      await updateFile(doel, () => inhoud, `${nieuw ? 'Nieuw nummer' : 'Nummer aangepast'} door ${wie()}: ${titel}`);
-      mem.delete('dir:' + NUMMERS);
+      await updateFile(doel, () => inhoud, `${nieuw ? 'Nieuw nummer' : hernoemd ? `Nummer hernoemd (${n.titel})` : 'Nummer aangepast'} door ${wie()}: ${titel}`);
+      if (hernoemd && doel !== pad) await deleteFile(pad, `Oude naam weg: ${n.titel}`);
+      const lijst = (mem.get('dir:' + NUMMERS) || []).filter((x) => x !== pad);
+      if (!lijst.includes(doel)) lijst.push(doel);
+      mem.set('dir:' + NUMMERS, lijst);
       toast('Opgeslagen ✓');
       location.hash = 'nummer:' + encodeURIComponent(doel);
     } catch {
