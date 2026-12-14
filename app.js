@@ -919,7 +919,7 @@ function schermSetup(fout) {
 const OPTREDENS = M + 'OPTREDENS.md';
 const BESCHIKBAAR = M + 'BESCHIKBAARHEID.md';
 const NUMMERS = 'nummers';
-const MEDIA = { repo: 'no-existance-media', map: 'beelden', max: 45 * 1024 * 1024 };
+const MEDIA = { repo: 'no-existance-media', map: 'beelden', max: 35 * 1024 * 1024 };
 const OPT_START = '# Optredens\n\nAlle optredens van de band. Vorm: `### JJJJ-MM-DD · Naam` met regels `- Sleutel: waarde`.\n';
 const NK_START = '# Wanneer kan wie niet\n\nVorm per regel: `- JJJJ-MM-DD · Naam · reden` of `- JJJJ-MM-DD t/m JJJJ-MM-DD · Naam · reden`.\n';
 
