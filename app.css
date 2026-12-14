@@ -161,3 +161,48 @@ input[type="date"].field { color-scheme: dark; }
 .hulp { text-transform: none; letter-spacing: 0; }
 input[type="number"].field, input[type="text"].field { font-size: 1rem; }
 a.back { display: inline-block; text-decoration: none; }
+
+/* v7: start, agenda, muziek */
+.chip--groen { border-color: var(--groen); color: var(--groen); }
+.waarschuw { color: #ffb347; }
+.datum { flex: 0 0 3.2rem; text-align: center; background: var(--zwart); border: 1px solid var(--lijn); border-radius: 10px; padding: .3rem 0; font-size: .72rem; text-transform: uppercase; color: var(--grijs); line-height: 1.1; }
+.datum b { display: block; font-family: "Anton", sans-serif; font-weight: 400; font-size: 1.5rem; color: var(--papier); }
+.gig, .hero, .beeld { display: flex; gap: .85rem; align-items: center; }
+.gig__info, .hero__info { flex: 1; min-width: 0; }
+.hero { text-decoration: none; color: var(--papier); border-color: var(--rood); }
+.hero strong { display: block; font-size: 1.15rem; margin: .1rem 0; }
+.hero .datum { flex-basis: 3.8rem; border-color: var(--rood); }
+.gigkop { display: flex; gap: .9rem; align-items: center; margin-bottom: .4rem; }
+.gigkop h1 { margin: 0; }
+.gigkop p { margin: .2rem 0 0; }
+.snel { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin: 1rem 0 .4rem; }
+.snel a { display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .7rem .2rem; background: var(--vlak); border: 1px solid var(--lijn); border-radius: 14px; text-decoration: none; font-size: 1.3rem; color: var(--papier); }
+.snel span { font-size: .72rem; color: var(--grijs); }
+.minitaak { padding: .45rem 0; border-bottom: 1px solid var(--lijn); font-size: .93rem; }
+.meerlink { display: inline-block; margin: .5rem 0; color: var(--rood); text-decoration: none; font-weight: 700; font-size: .9rem; }
+.list-item.accent { border-color: var(--rood); }
+.klein { font-size: .8rem; margin-top: 1.5rem; }
+details.persoon { background: var(--vlak); border: 1px solid var(--lijn); border-radius: 14px; padding: .2rem .9rem .3rem; margin: .6rem 0; }
+details.persoon[open] { padding-bottom: .6rem; }
+details.persoon--ik { border-color: var(--rood); }
+details.persoon > summary { display: flex; justify-content: space-between; align-items: center; gap: .5rem; list-style: none; }
+details.persoon > summary::-webkit-details-marker { display: none; }
+details.persoon > summary::after { content: "▾"; color: var(--grijs); font-family: "Archivo", sans-serif; transition: transform .15s; }
+details.persoon[open] > summary::after { transform: rotate(180deg); }
+.tel { margin-left: auto; font-family: "Archivo", sans-serif; text-transform: none; font-size: .78rem; color: var(--groen); }
+.tel--open { color: var(--rood); }
+.nk { display: flex; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--lijn); font-size: .92rem; }
+.nk:last-child { border-bottom: 0; }
+.nk__x { background: none; border: 1px solid var(--lijn); color: var(--grijs); border-radius: 50%; width: 1.8rem; height: 1.8rem; }
+.setlist li { padding: .2rem 0; }
+.songchips { display: flex; flex-wrap: wrap; margin: -.4rem 0 .6rem; }
+.songchips .chip { background: none; font: inherit; font-size: .78rem; }
+.lyrics { font-size: 1rem; line-height: 1.6; }
+.field.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .9rem; }
+.beeld__icoon { font-size: 1.5rem; }
+.speler video, .speler img { width: 100%; max-height: 70vh; border-radius: 12px; background: #000; display: block; }
+.progress { position: relative; height: 2rem; border-radius: 999px; background: var(--vlak); border: 1px solid var(--lijn); overflow: hidden; margin: 1rem 0; }
+.progress[hidden] { display: none; }
+.progress__bar { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--rood); transition: width .2s; }
+.progress__txt { position: relative; display: block; text-align: center; line-height: 2rem; font-size: .85rem; font-weight: 700; }
+input[type="file"].field { font-size: .9rem; }

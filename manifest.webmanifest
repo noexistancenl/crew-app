@@ -1,9 +1,9 @@
 {
   "name": "No Existance Crew",
   "short_name": "NE Crew",
-  "description": "Taken, mails en weekbericht van No Existance",
+  "description": "Taken, agenda, muziek en mails van No Existance",
   "lang": "nl",
-  "start_url": "./#taken",
+  "start_url": "./#start",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0e0d0c",
