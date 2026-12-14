@@ -206,3 +206,16 @@ details.persoon[open] > summary::after { transform: rotate(180deg); }
 .progress__bar { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--rood); transition: width .2s; }
 .progress__txt { position: relative; display: block; text-align: center; line-height: 2rem; font-size: .85rem; font-weight: 700; }
 input[type="file"].field { font-size: .9rem; }
+
+/* v10: eigen SVG-iconen (sprite in index.html) */
+.ic { width: 1.15em; height: 1.15em; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.tabs__icon .ic { width: 1.45rem; height: 1.45rem; vertical-align: 0; display: block; margin: 0 auto; }
+.iconbtn { display: inline-flex; align-items: center; justify-content: center; }
+.iconbtn .ic { width: 1.15rem; height: 1.15rem; vertical-align: 0; }
+.snel a .ic { width: 1.55rem; height: 1.55rem; color: var(--rood); }
+.beeld__icoon .ic { width: 1.5rem; height: 1.5rem; color: var(--rood); }
+h1 .ic { color: var(--rood); vertical-align: -.12em; }
+.list-item > .ic:first-child { color: var(--rood); margin-right: .15rem; }
+.minitaak .ic, li > .ic:first-child { color: var(--grijs); }
+.waarschuw .ic { color: var(--rood); }
+.toast .ic { color: #6fcf6f; }

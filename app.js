@@ -34,9 +34,13 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 /** Korte melding onderin. Met `actie` ({label, doe}) komt er een knop bij, bijvoorbeeld "Ongedaan maken". */
+const ic = (n) => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
 function toast(msg, actie) {
   const t = $('#toast');
-  t.textContent = msg;
+  const ok = / ✓/.test(msg);
+  t.textContent = msg.replace(/ ✓/, '');
+  if (ok) t.insertAdjacentHTML('afterbegin', ic('check') + ' ');
   t.classList.toggle('has-action', !!actie);
   if (actie) {
     const b = document.createElement('button');
@@ -198,7 +202,7 @@ const safeUrl = (u) => /^(https?:|mailto:)/i.test(u.replace(/&amp;/g, '&'));
 
 function codeSpan(c) {
   if (/concepten\/.+\.md$/.test(c)) {
-    return `<a href="#versturen:${esc(encodeURIComponent(M + c.replace(/^marketing\//, '').replace(/&amp;/g, '&')))}" class="conceptlink">📄 tekst openen</a>`;
+    return `<a href="#versturen:${esc(encodeURIComponent(M + c.replace(/^marketing\//, '').replace(/&amp;/g, '&')))}" class="conceptlink">${ic('file')} tekst openen</a>`;
   }
   return `<code>${c}</code>`;
 }
@@ -265,8 +269,9 @@ function md(src) {
       flushP();
       const t = /\d/.test(m[2]) ? 'ol' : 'ul';
       if (list !== t) { closeList(); out.push(`<${t}>`); list = t; }
-      const txt = m[3].replace(/^\[( |x|X)\]\s*/, (mm, c) => (c === ' ' ? '☐ ' : '☑ '));
-      out.push(`<li>${inline(txt)}</li>`);
+      const vink = m[3].match(/^\[( |x|X)\]\s*/);
+      const txt = vink ? m[3].slice(vink[0].length) : m[3];
+      out.push(`<li>${vink ? ic(vink[1] === ' ' ? 'square' : 'check-square') + ' ' : ''}${inline(txt)}</li>`);
       i++;
       continue;
     }
@@ -322,7 +327,7 @@ function renderSectie(s) {
     else html += taakHtml(it);
   });
   flush();
-  if (klaar.length) html += `<details class="afgerond"><summary>✓ Afgerond (${klaar.length})</summary>${klaar.map(taakHtml).join('')}</details>`;
+  if (klaar.length) html += `<details class="afgerond"><summary>${ic('check')} Afgerond (${klaar.length})</summary>${klaar.map(taakHtml).join('')}</details>`;
   return html;
 }
 
@@ -403,7 +408,7 @@ async function laadVoorBadges() {
 /* ---------- Schermen ---------- */
 function installeerBanner() {
   if (isStandalone() || localStorage.getItem('ne_banner_weg')) return '';
-  return `<div class="note banner"><span>📲 <a href="#installeren">Zet de app op je beginscherm</a>, dan open je hem met één tik.</span><button class="banner__x" id="bannerWeg" aria-label="Verbergen">×</button></div>`;
+  return `<div class="note banner"><span>${ic('phone')} <a href="#installeren">Zet de app op je beginscherm</a>, dan open je hem met één tik.</span><button class="banner__x" id="bannerWeg" aria-label="Verbergen">×</button></div>`;
 }
 function bannerKnop() {
   $('#bannerWeg')?.addEventListener('click', () => { localStorage.setItem('ne_banner_weg', '1'); $('#bannerWeg').closest('.banner').remove(); });
@@ -444,9 +449,9 @@ async function schermTaken() {
       const bewaard = localStorage.getItem(key);
       const isOpen = bewaard ? bewaard === '1' : (s === mijn || s === band);
       const n = open(s);
-      return `<details class="persoon${s === mijn ? ' persoon--ik' : ''}" data-key="${esc(key)}"${isOpen ? ' open' : ''}><summary>${inline(s.titel)} <span class="tel${n ? ' tel--open' : ''}">${n ? n + ' open' : 'klaar ✓'}</span></summary>${renderSectie(s)}</details>`;
+      return `<details class="persoon${s === mijn ? ' persoon--ik' : ''}" data-key="${esc(key)}"${isOpen ? ' open' : ''}><summary>${inline(s.titel)} <span class="tel${n ? ' tel--open' : ''}">${n ? n + ' open' : 'klaar ' + ic('check')}</span></summary>${renderSectie(s)}</details>`;
     }).join('')}
-    <a class="fab" href="#insturen" aria-label="Insturen: taak, idee, cijfers of verslag van een optreden">＋ Insturen</a>`;
+    <a class="fab" href="#insturen" aria-label="Insturen: taak, idee, cijfers of verslag van een optreden">${ic('plus')} Insturen</a>`;
   view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
   view.querySelectorAll('details.persoon').forEach((d) => d.addEventListener('toggle', () => localStorage.setItem(d.dataset.key, d.open ? '1' : '0')));
   const alles = (aan) => view.querySelectorAll('details.persoon').forEach((d) => { d.open = aan; });
@@ -579,7 +584,7 @@ async function stuurIn(blok, bericht) {
   knop.disabled = true;
   try {
     await updateFile(INBOX, (oud) => voegInzendingToe(oud || INBOX_START, blok), bericht);
-    toast('Ingestuurd ✓ Claude pakt het op bij de volgende ronde');
+    toast('Ingestuurd ✓. Claude pakt het op bij de volgende ronde');
     location.hash = 'insturen';
   } catch (e) {
     knop.disabled = false;
@@ -595,10 +600,10 @@ async function schermInsturen() {
   view.innerHTML = `
     <h1>Insturen</h1>
     <p class="muted">Geef iets door aan de marketingmachine. Het komt meteen bij de band, en Claude verwerkt het bij de volgende ronde (maandag of donderdag).</p>
-    <a class="list-item" href="#nieuw">✓ Taak klaarzetten<span class="list-item__sub">Iets wat een bandlid moet doen</span></a>
-    <a class="list-item" href="#insturen:idee">💡 Idee<span class="list-item__sub">Voor een post, Reel of actie. Claude maakt er een post van.</span></a>
-    <a class="list-item" href="#insturen:cijfers">📊 Cijfers van de week<span class="list-item__sub">5 getallen uit Instagram, liefst op maandag</span></a>
-    <a class="list-item" href="#insturen:optreden">🎸 Na een optreden<span class="list-item__sub">Claude schrijft de bedankmail aan het podium en de posts</span></a>
+    <a class="list-item" href="#nieuw">${ic('check-square')} Taak klaarzetten<span class="list-item__sub">Iets wat een bandlid moet doen</span></a>
+    <a class="list-item" href="#insturen:idee">${ic('bulb')} Idee<span class="list-item__sub">Voor een post, Reel of actie. Claude maakt er een post van.</span></a>
+    <a class="list-item" href="#insturen:cijfers">${ic('chart')} Cijfers van de week<span class="list-item__sub">5 getallen uit Instagram, liefst op maandag</span></a>
+    <a class="list-item" href="#insturen:optreden">${ic('guitar')} Na een optreden<span class="list-item__sub">Claude schrijft de bedankmail aan het podium en de posts</span></a>
     <h2>Nog niet verwerkt ${open.length ? `<span class="muted">(${open.length})</span>` : ''}</h2>
     ${open.length ? open.map((b) => {
       const [kop, ...rest] = b.split('\n');
@@ -608,7 +613,7 @@ async function schermInsturen() {
 
 function schermIdee() {
   view.innerHTML = `${terugKnop}
-    <h1>💡 Idee</h1>
+    <h1>${ic('bulb')} Idee</h1>
     <p class="muted">Kort is goed. Wat zie je voor je, en wat moet er gefilmd worden?</p>
     <label class="label" for="idee">Je idee</label>
     <textarea id="idee" class="field" rows="4" maxlength="600" placeholder="Bijvoorbeeld: slowmotion van Sam die een drumstok breekt bij de repetitie"></textarea>
@@ -635,7 +640,7 @@ const CIJFER_VELDEN = [
 
 function schermCijfers() {
   view.innerHTML = `${terugKnop}
-    <h1>📊 Cijfers van de week</h1>
+    <h1>${ic('chart')} Cijfers van de week</h1>
     <p class="muted">Kijk in Instagram bij <strong>Professioneel dashboard → Insights</strong> (de laatste 7 dagen). Weet je iets niet? Laat het leeg.</p>
     <label class="label" for="week">Week van maandag</label>
     <input id="week" class="field" type="date" value="${dezeMaandag()}">
@@ -656,9 +661,9 @@ function schermCijfers() {
   });
 }
 
-function schermOptreden() {
+function schermVerslag() {
   view.innerHTML = `${terugKnop}
-    <h1>🎸 Na een optreden</h1>
+    <h1>${ic('guitar')} Na een optreden</h1>
     <p class="muted">Vul dit liefst dezelfde avond of de dag erna in. Hoe sneller de bedankmail, hoe groter de kans op een nieuwe boeking.</p>
     <label class="label" for="waar">Waar speelden jullie</label>
     <input id="waar" class="field" type="text" maxlength="100" placeholder="Bijvoorbeeld: Atlantic Jam, Zaandam">
@@ -680,7 +685,7 @@ function schermOptreden() {
   const pre = JSON.parse(sessionStorage.getItem('ne_prefill_optreden') || 'null');
   sessionStorage.removeItem('ne_prefill_optreden');
   if (pre) { $('#waar').value = pre.waar || ''; if (pre.datum) $('#wanneer').value = pre.datum; $('#contact').value = pre.contact || ''; }
-  const hoe = keuzeKnoppen($('#hoe'), ['🔥 Top', '👍 Goed', '😐 Matig', '👎 Slecht']);
+  const hoe = keuzeKnoppen($('#hoe'), ['Top', 'Goed', 'Matig', 'Slecht']);
   const terug = keuzeKnoppen($('#terug'), ['Ja', 'Misschien', 'Nee', 'Niet gevraagd']);
   const beeld = keuzeKnoppen($('#beeld'), [...NAMEN, 'Iemand uit het publiek', 'Niemand'], true);
   $('#stuurIn').addEventListener('click', () => {
@@ -742,7 +747,7 @@ async function schermVersturen(pad) {
     <p class="muted">Mails en aanmeldingen die Claude heeft geschreven. Tik erop voor de tekst en de knoppen.</p>
     ${sorted.length ? sorted.map((f) => {
       const c = conceptNaam(f);
-      const chip = openTaak(f) ? '<span class="chip chip--rood">te doen</span>' : klaar(f) ? '<span class="chip">✓ verstuurd</span>' : '';
+      const chip = openTaak(f) ? '<span class="chip chip--rood">te doen</span>' : klaar(f) ? '<span class="chip">'+ic('check')+' verstuurd</span>' : '';
       return `<a class="list-item" href="#versturen:${encodeURIComponent(f)}">${chip}${esc(c.titel)}<span class="list-item__sub">${esc(c.datum)}</span></a>`;
     }).join('') : '<p class="empty">Er staat nu niets klaar.</p>'}`;
 }
@@ -768,11 +773,11 @@ async function schermConcept(pad) {
     <div class="btnrow">
       <button class="btn" id="kopTekst">Kopieer tekst</button>
       ${c.onderwerp ? '<button class="btn btn--ghost" id="kopOnd">Kopieer onderwerp</button>' : ''}
-      ${mailto ? `<a class="btn btn--ghost" href="${esc(mailto)}">✉ Open in mail</a>` : ''}
-      ${c.url ? `<a class="btn btn--ghost" href="${esc(c.url)}" target="_blank" rel="noopener">↗ Open formulier</a>` : ''}
+      ${mailto ? `<a class="btn btn--ghost" href="${esc(mailto)}">${ic('mail')} Open in mail</a>` : ''}
+      ${c.url ? `<a class="btn btn--ghost" href="${esc(c.url)}" target="_blank" rel="noopener">${ic('external')} Open formulier</a>` : ''}
     </div>
     ${mailto ? '<p class="muted">Let op: kies in je mail-app booking@noexistance.nl als afzender.</p>' : ''}
-    ${taakRegel ? '<div class="btnrow"><button class="btn btn--ghost" id="verstuurd">✓ Verstuurd: vink af en zet in de boekingen</button></div>' : ''}
+    ${taakRegel ? '<div class="btnrow"><button class="btn btn--ghost" id="verstuurd">' + ic('check') + ' Verstuurd: vink af en zet in de boekingen</button></div>' : ''}
     ${c.na.trim() ? `<hr>${md(c.na)}` : ''}`;
 
   $('#kopTekst').addEventListener('click', () => kopieer(c.tekst, 'Tekst gekopieerd'));
@@ -780,7 +785,7 @@ async function schermConcept(pad) {
   if (taakRegel) {
     $('#verstuurd').addEventListener('click', async (ev) => {
       await toggleTaak(taakRegel, true, ev.target);
-      ev.target.textContent = '✓ Afgevinkt';
+      ev.target.innerHTML = ic('check') + ' Afgevinkt';
       try { await updateFile(M + 'BOEKINGEN.md', (oud) => boekingVerstuurd(oud, basename(pad)), `Verstuurd door ${wie()}: ${basename(pad)}`); } catch { /* de taak staat wel af */ }
     });
   }
@@ -831,11 +836,11 @@ async function schermDoc(pad, terugNaar) {
 function schermMeer() {
   view.innerHTML = `
     <h1>Meer</h1>
-    <a class="list-item" href="#versturen">✉ Klaar om te versturen<span class="list-item__sub">Mails en aanmeldingen die Claude schreef</span></a>
-    <a class="list-item" href="#mail">✏️ Zelf een mail opstellen<span class="list-item__sub">Met een begin voor bedankjes, opvolgen en aanvragen</span></a>
-    <a class="list-item" href="#bericht">❝ Weekbericht<span class="list-item__sub">Om in de bandgroep te plakken</span></a>
-    <a class="list-item" href="#kansen">★ Kansen<span class="list-item__sub">Optredens, jams en oproepen die Claude vond</span></a>
-    <a class="list-item" href="#insturen">＋ Insturen<span class="list-item__sub">Taak, idee, cijfers of verslag van een optreden</span></a>
+    <a class="list-item" href="#versturen">${ic('mail')} Klaar om te versturen<span class="list-item__sub">Mails en aanmeldingen die Claude schreef</span></a>
+    <a class="list-item" href="#mail">${ic('pen')} Zelf een mail opstellen<span class="list-item__sub">Met een begin voor bedankjes, opvolgen en aanvragen</span></a>
+    <a class="list-item" href="#bericht">${ic('quote')} Weekbericht<span class="list-item__sub">Om in de bandgroep te plakken</span></a>
+    <a class="list-item" href="#kansen">${ic('star')} Kansen<span class="list-item__sub">Optredens, jams en oproepen die Claude vond</span></a>
+    <a class="list-item" href="#insturen">${ic('plus')} Insturen<span class="list-item__sub">Taak, idee, cijfers of verslag van een optreden</span></a>
     <h2>Lijsten</h2>
     ${DOCS.map((d) => `<a class="list-item" href="#doc:${encodeURIComponent(d.path)}">${esc(d.titel)}<span class="list-item__sub">${esc(d.sub)}</span></a>`).join('')}
     <h2>Instellingen</h2>
@@ -876,7 +881,7 @@ function schermSetup(fout) {
       ${fout ? `<div class="note">${esc(fout)}</div>` : ''}
       <label for="sleutel" class="label">Sleutel (begint met github_pat_)</label>
       <input id="sleutel" class="field" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_...">
-      ${navigator.clipboard?.readText ? '<button class="btn btn--ghost btn--small pastebtn" id="plak">📋 Plak uit klembord</button>' : ''}
+      ${navigator.clipboard?.readText ? '<button class="btn btn--ghost btn--small pastebtn" id="plak">' + ic('clipboard') + ' Plak uit klembord</button>' : ''}
       <button class="btn" id="opslaan">Opslaan</button>
       <details class="note">
         <summary>Nog geen sleutel?</summary>
@@ -1009,7 +1014,7 @@ function optredenKaart(nk) {
     const sub = [o.v.Plaats, o.v.Tijd && !/te checken/i.test(o.v.Tijd) ? o.v.Tijd : '', o.datum >= vandaagIso() ? wanneerTekst(o.datum) : ''].filter(Boolean).join(' · ');
     return `<a class="list-item gig" href="#agenda:${i}">${datumBlok(o.datum)}<span class="gig__info"><strong>${esc(o.naam)}</strong> ${chip}
       <span class="list-item__sub">${esc(sub)}</span>
-      ${niet.length && o.datum >= vandaagIso() ? `<span class="list-item__sub waarschuw">⚠ Kan niet: ${esc(niet.join(', '))}</span>` : ''}</span></a>`;
+      ${niet.length && o.datum >= vandaagIso() ? `<span class="list-item__sub waarschuw">${ic('alert')} Kan niet: ${esc(niet.join(', '))}</span>` : ''}</span></a>`;
   };
 }
 
@@ -1029,7 +1034,7 @@ async function schermAgenda(arg) {
   const deadlines = deadlineRijen(kt);
   view.innerHTML = `
     <h1>Agenda</h1>
-    <div class="btnrow"><a class="btn" href="#agenda:nieuw">＋ Optreden</a><a class="btn btn--ghost" href="#agenda:nietkunnen">🚫 Ik kan niet</a></div>
+    <div class="btnrow"><a class="btn" href="#agenda:nieuw">${ic('plus')} Optreden</a><a class="btn btn--ghost" href="#agenda:nietkunnen">${ic('ban')} Ik kan niet</a></div>
     <h2>Optredens</h2>
     ${komend.length ? komend.map(optredenKaart(nk)).join('') : '<p class="empty">Nog geen optredens gepland.</p>'}
     <h2>Wie kan wanneer niet</h2>
@@ -1114,14 +1119,14 @@ async function schermOptreden(o, i, nk) {
       ${onbekend.length ? `<div class="card__field"><span class="card__label">Nog niets gezegd</span>${esc(onbekend.join(', '))}</div>` : ''}
       ${o.v['Wie speelt'] && !speelt.length ? `<div class="card__field muted">${inline(o.v['Wie speelt'])}</div>` : ''}
     </div>
-    ${toekomst && ik ? `<div class="btnrow"><button class="btn${speelt.includes(ik) ? '' : ' btn--ghost'}" id="ikSpeel">✓ Ik speel mee</button><button class="btn${niet.includes(ik) ? '' : ' btn--ghost'}" id="ikNiet">✗ Ik kan niet</button></div>` : ''}
+    ${toekomst && ik ? `<div class="btnrow"><button class="btn${speelt.includes(ik) ? '' : ' btn--ghost'}" id="ikSpeel">${ic('check')} Ik speel mee</button><button class="btn${niet.includes(ik) ? '' : ' btn--ghost'}" id="ikNiet">${ic('x')} Ik kan niet</button></div>` : ''}
     <h2>Setlist</h2>
     ${setlist.length ? `<ol class="setlist">${setlist.map((s) => `<li>${songLink(s)}</li>`).join('')}</ol>` : '<p class="muted">Nog geen setlist. Zet hem erin via Aanpassen.</p>'}
     <div class="btnrow">
-      ${o.v.Plaats ? `<a class="btn btn--ghost" href="${esc(routeLink(o.v.Plaats))}" target="_blank" rel="noopener">📍 Route</a>` : ''}
-      ${toekomst ? '<button class="btn btn--ghost" id="ics">📅 In mijn agenda</button>' : ''}
-      <a class="btn btn--ghost" href="#agenda:bewerk:${i}">✏️ Aanpassen</a>
-      ${!toekomst || dagVerschil(o.datum) === 0 ? '<button class="btn" id="verslag">🎸 Verslag insturen</button>' : ''}
+      ${o.v.Plaats ? `<a class="btn btn--ghost" href="${esc(routeLink(o.v.Plaats))}" target="_blank" rel="noopener">${ic('pin')} Route</a>` : ''}
+      ${toekomst ? '<button class="btn btn--ghost" id="ics">' + ic('calendar-plus') + ' In mijn agenda</button>' : ''}
+      <a class="btn btn--ghost" href="#agenda:bewerk:${i}">${ic('pen')} Aanpassen</a>
+      ${!toekomst || dagVerschil(o.datum) === 0 ? '<button class="btn" id="verslag">' + ic('guitar') + ' Verslag insturen</button>' : ''}
     </div>`;
   $('#ics')?.addEventListener('click', () => icsDownload(o));
   $('#verslag')?.addEventListener('click', () => {
@@ -1172,7 +1177,7 @@ async function schermOptredenBewerk(i) {
     <input id="o-duur" class="field" type="text" maxlength="60" value="${esc(o.v.Speelduur || '')}" placeholder="Bijvoorbeeld: 20 minuten">
     <label class="label" for="o-setlist">Setlist <span class="hulp">· één nummer per regel, of tik hieronder</span></label>
     <textarea id="o-setlist" class="field" rows="5">${esc((o.v.Setlist || '').split(/\s*,\s*/).filter(Boolean).join('\n'))}</textarea>
-    <div class="songchips">${nummers.map((n) => `<button type="button" class="chip" data-song="${esc(n)}">＋ ${esc(n)}</button>`).join('')}</div>
+    <div class="songchips">${nummers.map((n) => `<button type="button" class="chip" data-song="${esc(n)}">${ic('plus')} ${esc(n)}</button>`).join('')}</div>
     <label class="label" for="o-contact">Contactpersoon <span class="hulp">· alleen de naam</span></label>
     <input id="o-contact" class="field" type="text" maxlength="80" value="${esc(o.v.Contact || '')}">
     <label class="label" for="o-opm">Opmerking</label>
@@ -1219,7 +1224,7 @@ async function schermOptredenBewerk(i) {
 function schermNietKunnen() {
   view.innerHTML = `
     <a class="back" href="#agenda">‹ agenda</a>
-    <h1>🚫 Ik kan niet</h1>
+    <h1>${ic('ban')} Ik kan niet</h1>
     <p class="muted">Vakantie, tentamen, werk? Zet het erin. Joey kijkt hier voordat hij iets boekt, en Claude houdt er rekening mee.</p>
     <label class="label" for="nk-van">Van</label>
     <input id="nk-van" class="field" type="date" value="${vandaagIso()}">
@@ -1292,7 +1297,7 @@ async function schermNummer(pad) {
     <h2>Notities</h2>
     ${n.notities ? `<div class="copybox">${esc(n.notities)}</div>` : '<p class="muted">Akkoorden, opbouw, afspraken: zet het hier.</p>'}
     ${gespeeld.length ? `<h2>Op de setlist van</h2>${gespeeld.map((o) => `<p>${esc(datumKort(o.datum))}: ${esc(o.naam)}</p>`).join('')}` : ''}
-    <div class="btnrow"><a class="btn" href="#nummer-bewerk:${encodeURIComponent(pad)}">✏️ Aanpassen</a></div>`;
+    <div class="btnrow"><a class="btn" href="#nummer-bewerk:${encodeURIComponent(pad)}">${ic('pen')} Aanpassen</a></div>`;
   $('#kopTekst')?.addEventListener('click', () => kopieer(n.tekst, 'Tekst gekopieerd'));
 }
 
@@ -1319,7 +1324,7 @@ async function schermNummerBewerk(pad) {
     <textarea id="n-tekst" class="field mono" rows="14" placeholder="Couplet 1&#10;...&#10;&#10;Refrein&#10;...">${esc(n.tekst)}</textarea>
     <label class="label" for="n-notities">Notities <span class="hulp">· akkoorden, opbouw, afspraken</span></label>
     <textarea id="n-notities" class="field mono" rows="7">${esc(n.notities)}</textarea>
-    <div class="btnrow"><button class="btn" id="n-opslaan">Opslaan</button>${nieuw ? '' : '<button class="btn btn--ghost" id="n-weg">🗑 Verwijderen</button>'}</div>`;
+    <div class="btnrow"><button class="btn" id="n-opslaan">Opslaan</button>${nieuw ? '' : '<button class="btn btn--ghost" id="n-weg">' + ic('trash') + ' Verwijderen</button>'}</div>`;
   $('#n-weg')?.addEventListener('click', async () => {
     if (!confirm(`"${n.titel}" verwijderen? Tekst en notities zijn dan weg.`)) return;
     try {
@@ -1397,7 +1402,7 @@ async function mediaLijst() {
 
 const beeldItem = (f) => {
   const b = beeldInfo(f.path);
-  return `<a class="list-item beeld" href="#beeld:${encodeURIComponent(f.path)}"><span class="beeld__icoon">${isVideo(f.path) ? '🎬' : '📷'}</span><span>${esc(b.titel)}<span class="list-item__sub">${esc([b.datum && datumKort(b.datum), b.wie, mb(f.size)].filter(Boolean).join(' · '))}</span></span></a>`;
+  return `<a class="list-item beeld" href="#beeld:${encodeURIComponent(f.path)}"><span class="beeld__icoon">${isVideo(f.path) ? ic('film') : ic('camera')}</span><span>${esc(b.titel)}<span class="list-item__sub">${esc([b.datum && datumKort(b.datum), b.wie, mb(f.size)].filter(Boolean).join(' · '))}</span></span></a>`;
 };
 
 const GEEN_MEDIA = '<div class="note">Video\'s en foto\'s staan nog niet aan voor jouw sleutel. Vraag Jarno om bij jouw sleutel de repo <strong>no-existance-media</strong> aan te zetten.</div>';
@@ -1406,13 +1411,13 @@ async function schermMuziek() {
   const [nummers, media] = await Promise.all([alleNummers(), mediaLijst().catch((e) => ({ fout: e }))]);
   const eigen = nummers.filter((n) => !/cover/i.test(n.v.Soort || ''));
   const covers = nummers.filter((n) => /cover/i.test(n.v.Soort || ''));
-  const songItem = (n) => `<a class="list-item" href="#nummer:${encodeURIComponent(n.pad)}">${esc(n.titel)}<span class="list-item__sub">${esc([/cover/i.test(n.v.Soort || '') ? n.v.Soort.replace(/^cover\s*/i, '') : '', n.v.Status, n.tekst ? 'tekst ✓' : 'nog geen tekst'].filter(Boolean).join(' · '))}</span></a>`;
+  const songItem = (n) => `<a class="list-item" href="#nummer:${encodeURIComponent(n.pad)}">${esc(n.titel)}<span class="list-item__sub">${esc([/cover/i.test(n.v.Soort || '') ? n.v.Soort.replace(/^cover\s*/i, '') : '', n.v.Status, n.tekst ? 'met tekst' : 'nog geen tekst'].filter(Boolean).join(' · '))}</span></a>`;
   const beelden = media.fout ? (media.fout.status === 404 || media.fout.status === 403 ? GEEN_MEDIA : '<p class="muted">Beelden laden lukte niet.</p>')
     : media.length ? media.slice(0, 5).map(beeldItem).join('') + (media.length > 5 ? `<details><summary>Alle beelden (${media.length})</summary>${media.slice(5).map(beeldItem).join('')}</details>` : '')
     : '<p class="muted">Nog geen beelden. Upload de beste clip van de repetitie of het laatste optreden.</p>';
   view.innerHTML = `
     <h1>Muziek</h1>
-    <div class="btnrow"><a class="btn" href="#beeld:nieuw">🎬 Video of foto uploaden</a><a class="btn btn--ghost" href="#nummer-bewerk:">＋ Nummer</a></div>
+    <div class="btnrow"><a class="btn" href="#beeld:nieuw">${ic('upload')} Video of foto uploaden</a><a class="btn btn--ghost" href="#nummer-bewerk:">${ic('plus')} Nummer</a></div>
     <h2>Beelden</h2>
     ${beelden}
     <h2>Eigen nummers</h2>
@@ -1426,7 +1431,7 @@ async function schermBeeldNieuw() {
   const recent = lijst.filter((o) => dagVerschil(o.datum) >= -30 && dagVerschil(o.datum) <= 1).reverse().slice(0, 4);
   view.innerHTML = `
     <a class="back" href="#muziek">‹ muziek</a>
-    <h1>🎬 Uploaden</h1>
+    <h1>${ic('upload')} Uploaden</h1>
     <p class="muted">Een video of foto van een optreden of de repetitie. Iedereen in de band kan hem daarna bekijken, opslaan en delen. Maximaal ${mb(MEDIA.max)}: film in 1080p (niet 4K) of knip de video korter.</p>
     <label class="label" for="b-bestand">Bestand</label>
     <input id="b-bestand" class="field" type="file" accept="video/*,image/*">
@@ -1462,7 +1467,7 @@ async function schermBeeldNieuw() {
     try {
       zet(0, 'Voorbereiden…');
       const pad = await uploadBeeld(f, `${MEDIA.map}/${datum.slice(0, 7)}/${basis}`, ext, (p) => zet(p, p < 1 ? `Uploaden… ${Math.round(p * 100)}%` : 'Bijna klaar…'));
-      zet(1, 'Klaar ✓');
+      zet(1, 'Klaar');
       mem.delete('media');
       try {
         await updateFile(INBOX, (oud) => voegInzendingToe(oud || INBOX_START,
@@ -1526,9 +1531,9 @@ async function schermBeeld(pad) {
     <p class="muted">${esc([b.datum && datumKort(b.datum), b.wie && 'van ' + b.wie].filter(Boolean).join(' · '))}</p>
     <div id="speler" class="speler"><p class="muted">Laden… (een video kan even duren)</p></div>
     <div class="btnrow" id="beeldKnoppen" hidden>
-      <button class="btn" id="delen">📤 Delen</button>
+      <button class="btn" id="delen">${ic('share')} Delen</button>
       <a class="btn btn--ghost" id="opslaan" download="${esc(basename(pad))}">⤓ Opslaan</a>
-      <button class="btn btn--ghost" id="weg">🗑 Verwijderen</button>
+      <button class="btn btn--ghost" id="weg">${ic('trash')} Verwijderen</button>
     </div>
     <p class="muted">Met Delen zet je hem zo in Instagram, WhatsApp of je foto's.</p>`;
   let blob;
@@ -1587,7 +1592,7 @@ const SJABLONEN = {
 function schermMail() {
   view.innerHTML = `
     <button class="back" onclick="history.back()">‹ terug</button>
-    <h1>✉ Mail opstellen</h1>
+    <h1>${ic('mail')} Mail opstellen</h1>
     <p class="muted">Kies een begin, pas het aan en tik op "Open in mail". Je mail-app opent met alles ingevuld. Kies daar <strong>booking@noexistance.nl</strong> als afzender.</p>
     <div class="label">Begin met</div>
     <div class="person-pick" id="m-sjabloon"></div>
@@ -1597,8 +1602,8 @@ function schermMail() {
     <input id="m-onderwerp" class="field" type="text" maxlength="120">
     <label class="label" for="m-tekst">Tekst</label>
     <textarea id="m-tekst" class="field" rows="12"></textarea>
-    <div class="btnrow"><button class="btn" id="m-open">✉ Open in mail</button><button class="btn btn--ghost" id="m-kopieer">Kopieer tekst</button></div>
-    <p class="muted">Wil je dat Claude een mail schrijft? Zet het als taak voor Claude via ＋ Insturen, of vraag het in de groep.</p>`;
+    <div class="btnrow"><button class="btn" id="m-open">${ic('mail')} Open in mail</button><button class="btn btn--ghost" id="m-kopieer">Kopieer tekst</button></div>
+    <p class="muted">Wil je dat Claude een mail schrijft? Zet het als taak voor Claude via ${ic('plus')} Insturen, of vraag het in de groep.</p>`;
   keuzeKnoppen($('#m-sjabloon'), Object.keys(SJABLONEN));
   $('#m-sjabloon').querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
     $('#m-tekst').value = SJABLONEN[b.dataset.k]();
@@ -1670,17 +1675,17 @@ async function schermStart() {
         ${!ikWel && !ikNiet ? '<span class="list-item__sub waarschuw">Speel jij mee? Tik om het door te geven.</span>' : ''}</span>
       </a>` : '<p class="muted">Er staat nog geen optreden in de agenda.</p>'}
     <div class="snel">
-      <a href="#insturen">＋<span>Insturen</span></a>
-      <a href="#beeld:nieuw">🎬<span>Uploaden</span></a>
-      <a href="#mail">✉<span>Mailen</span></a>
-      <a href="#agenda:nietkunnen">🚫<span>Kan niet</span></a>
+      <a href="#insturen">${ic('plus')}<span>Insturen</span></a>
+      <a href="#beeld:nieuw">${ic('upload')}<span>Uploaden</span></a>
+      <a href="#mail">${ic('mail')}<span>Mailen</span></a>
+      <a href="#agenda:nietkunnen">${ic('ban')}<span>Kan niet</span></a>
     </div>
     <h2>Jouw taken</h2>
-    ${mijn.length ? mijn.slice(0, 3).map((t) => `<div class="minitaak">☐ ${inline(t.text)}</div>`).join('') + `<a class="meerlink" href="#taken">${mijn.length > 3 ? `Alle ${mijn.length} taken` : 'Naar je taken'} ›</a>` : '<p class="muted">Geen open taken. Lekker.</p>'}
-    ${teVersturen ? `<a class="list-item accent" href="#versturen">✉ ${teVersturen} ${teVersturen === 1 ? 'mail of aanmelding staat' : 'mails en aanmeldingen staan'} klaar<span class="list-item__sub">Tekst klaar, alleen nog versturen${naam() === 'Joey' ? '' : ' (Joey)'}</span></a>` : ''}
-    ${week ? `<a class="list-item" href="#bericht">❝ Weekbericht ${weekNieuw ? '<span class="chip chip--rood">nieuw</span>' : ''}<span class="list-item__sub">${esc(week.titel)}</span></a>` : ''}
+    ${mijn.length ? mijn.slice(0, 3).map((t) => `<div class="minitaak">${ic('square')} ${inline(t.text)}</div>`).join('') + `<a class="meerlink" href="#taken">${mijn.length > 3 ? `Alle ${mijn.length} taken` : 'Naar je taken'} ›</a>` : '<p class="muted">Geen open taken. Lekker.</p>'}
+    ${teVersturen ? `<a class="list-item accent" href="#versturen">${ic('mail')} ${teVersturen} ${teVersturen === 1 ? 'mail of aanmelding staat' : 'mails en aanmeldingen staan'} klaar<span class="list-item__sub">Tekst klaar, alleen nog versturen${naam() === 'Joey' ? '' : ' (Joey)'}</span></a>` : ''}
+    ${week ? `<a class="list-item" href="#bericht">${ic('quote')} Weekbericht ${weekNieuw ? '<span class="chip chip--rood">nieuw</span>' : ''}<span class="list-item__sub">${esc(week.titel)}</span></a>` : ''}
     ${deadlines.length ? `<h2>Deadlines</h2>${deadlines.map((d) => `<div class="minitaak"><strong>${inline(d.wanneer)}</strong> · ${inline(d.wat)}</div>`).join('')}<a class="meerlink" href="#agenda">Agenda ›</a>` : ''}
-    ${open.length ? `<p class="muted">📥 ${open.length} ${open.length === 1 ? 'inzending wacht' : 'inzendingen wachten'} op Claude. <a href="#insturen">Bekijk</a></p>` : ''}
+    ${open.length ? `<p class="muted">${ic('inbox')} ${open.length} ${open.length === 1 ? 'inzending wacht' : 'inzendingen wachten'} op Claude. <a href="#insturen">Bekijk</a></p>` : ''}
     <p class="muted klein">${concepten.length} teksten in Versturen · <a href="#kansen">Kansen</a> · <a href="#meer">Meer</a></p>`;
   bannerKnop();
 }
@@ -1717,7 +1722,7 @@ async function render() {
       if (!naam()) await kiesNaam('#insturen');
       else if (arg === 'idee') schermIdee();
       else if (arg === 'cijfers') schermCijfers();
-      else if (arg === 'optreden') schermOptreden();
+      else if (arg === 'optreden') schermVerslag();
       else await schermInsturen();
     }
     else if (tab === 'nieuw') { if (!naam()) await kiesNaam('#nieuw'); else { await readFile(M + 'TAKEN.md'); schermNieuweTaak(); } }
