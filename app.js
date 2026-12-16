@@ -11,7 +11,7 @@ const DOCS = [
   { path: M + 'CONTENTPLAN.md', titel: 'Posten deze week', sub: 'Contentplan, captions en het draaiboek voor woensdag' },
   { path: M + 'PLAN 90 DAGEN.md', titel: 'Plan tot Booy Pop', sub: 'Boeken, content, release en Booy Pop' },
   { path: M + 'BOEKINGEN.md', titel: 'Boekingen', sub: 'Wie is benaderd, en wat is de status' },
-  { path: M + 'NODIG VAN DE BAND.md', titel: 'Nodig van de band', sub: 'Open vragen en wat Claude nog nodig heeft' },
+  { path: M + 'NODIG VAN DE BAND.md', titel: 'Nodig van de band', sub: 'Open vragen voor de band' },
   { path: M + 'IDEEENBANK.md', titel: 'Ideeënbank', sub: 'Ideeën voor posts' },
   { path: M + 'CIJFERS.md', titel: 'Cijfers', sub: 'Volgers, bereik en advies' },
   { path: M + 'INGESTUURD.md', titel: 'Ingestuurd', sub: 'Wat de band via de app heeft ingestuurd' },
@@ -207,8 +207,9 @@ function codeSpan(c) {
   return `<code>${c}</code>`;
 }
 
+const zonderClaude = (t) => String(t).replace(/\bClaude\b/g, 'de automatische processen');
 function inline(s) {
-  let h = esc(s);
+  let h = esc(zonderClaude(s));
   const codes = [];
   h = h.replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
   h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => (safeUrl(u) ? `<a href="${u}" target="_blank" rel="noopener">${t}</a>` : t));
@@ -450,9 +451,9 @@ async function schermTaken() {
       const isOpen = bewaard ? bewaard === '1' : (s === mijn || s === band);
       const n = open(s);
       const isClaude = /^claude/i.test(s.titel);
-      const tel = isClaude ? (n ? `${n} bezig` : 'automatisch') : (n ? n + ' open' : 'klaar ' + ic('check'));
-      const uitleg = isClaude ? `<p class="muted klein">${ic('refresh')} Wat hier staat, doet Claude zelf. Een nieuwe taak voor Claude (via ${ic('plus')} Insturen → Taak) is meestal binnen een paar minuten klaar; daarna staat erachter wat er gedaan is.</p>` : '';
-      return `<details class="persoon${s === mijn ? ' persoon--ik' : ''}${isClaude ? ' persoon--claude' : ''}" data-key="${esc(key)}"${isOpen ? ' open' : ''}><summary>${inline(s.titel)} <span class="tel${n && !isClaude ? ' tel--open' : ''}">${tel}</span></summary>${uitleg}${renderSectie(s)}</details>`;
+      const tel = isClaude ? (n ? `${n} bezig` : 'loopt ' + ic('check')) : (n ? n + ' open' : 'klaar ' + ic('check'));
+      const uitleg = isClaude ? `<p class="muted klein">${ic('refresh')} Wat hier staat, gaat vanzelf. Een nieuwe taak voor de automatische processen (via ${ic('plus')} Insturen → Taak) is meestal binnen een paar minuten klaar; daarna staat erachter wat er gedaan is.</p>` : '';
+      return `<details class="persoon${s === mijn ? ' persoon--ik' : ''}${isClaude ? ' persoon--claude' : ''}" data-key="${esc(key)}"${isOpen ? ' open' : ''}><summary>${isClaude ? 'Automatische processen' : inline(s.titel)} <span class="tel${n && !isClaude ? ' tel--open' : ''}">${tel}</span></summary>${uitleg}${renderSectie(s)}</details>`;
     }).join('')}
     <a class="fab" href="#insturen" aria-label="Insturen: taak, idee, cijfers of verslag van een optreden">${ic('plus')} Insturen</a>`;
   view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
@@ -498,11 +499,11 @@ function voegTaakToe(oud, voor, regel) {
 }
 
 function schermNieuweTaak() {
-  const keuzes = [...NAMEN.map((n) => [n, n]), ['band', 'De hele band'], ['Claude', 'Claude (doet het zelf)']];
+  const keuzes = [...NAMEN.map((n) => [n, n]), ['band', 'De hele band'], ['Claude', 'Automatische processen']];
   view.innerHTML = `
     <button class="back" onclick="history.back()">‹ terug</button>
     <h1>Taak klaarzetten</h1>
-    <p class="muted">De taak komt meteen in de lijst van de band. Kies je <strong>Claude</strong>, dan gaat Claude er binnen een paar minuten zelf mee aan de slag: een mail schrijven, iets opzoeken, een plan of tekst maken. Versturen doet Claude nooit; dat komt dan als taak bij iemand van jullie.</p>
+    <p class="muted">De taak komt meteen in de lijst van de band. Kies je <strong>Automatische processen</strong>, dan wordt het binnen een paar minuten vanzelf gedaan: een mail schrijven, iets opzoeken, een plan of tekst maken. Versturen gebeurt nooit automatisch; dat komt dan als taak bij iemand van jullie.</p>
     <div class="label">Voor wie</div>
     <div class="person-pick" id="voor">${keuzes.map(([k, t]) => `<button class="btn btn--ghost btn--small" data-voor="${esc(k)}" aria-pressed="false">${esc(t)}</button>`).join('')}</div>
     <label class="label" for="wat">Wat moet er gebeuren</label>
@@ -531,7 +532,7 @@ function schermNieuweTaak() {
     try {
       await updateFile(M + 'TAKEN.md', (oud) => voegTaakToe(oud || '# Takenlijst No Existance\n', voor, regel),
         `Taak voor ${voor === 'band' ? 'de hele band' : voor}, klaargezet door ${naam() || 'de app'}: ${wat.slice(0, 50)}`);
-      toast(voor === 'Claude' ? 'Claude gaat ermee aan de slag ✓' : 'Klaargezet ✓');
+      toast(voor === 'Claude' ? 'Wordt automatisch gedaan ✓' : 'Klaargezet ✓');
       location.hash = 'taken';
     } catch (e) {
       knop.disabled = false;
@@ -542,7 +543,7 @@ function schermNieuweTaak() {
 
 /* ---------- Insturen: idee, cijfers, verslag na een optreden ---------- */
 const INBOX = M + 'INGESTUURD.md';
-const INBOX_START = '# Ingestuurd via de app\n\nWat de band via de app instuurt. Claude verwerkt het bij de volgende ronde (maandag of donderdag) en zet het daarna onder "Verwerkt".\n\n## Nieuw\n\n## Verwerkt\n';
+const INBOX_START = '# Ingestuurd via de app\n\nWat de band via de app instuurt. De automatische processen verwerken het binnen een paar minuten en zetten het daarna onder "Verwerkt".\n\n## Nieuw\n\n## Verwerkt\n';
 
 const eenRegel = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 /** Meerdere regels mag, maar zonder koppen of scheidingslijnen die het bestand kapot maken. */
@@ -587,7 +588,7 @@ async function stuurIn(blok, bericht) {
   knop.disabled = true;
   try {
     await updateFile(INBOX, (oud) => voegInzendingToe(oud || INBOX_START, blok), bericht);
-    toast('Ingestuurd ✓. Claude pakt het op bij de volgende ronde');
+    toast('Ingestuurd ✓. Wordt binnen een paar minuten verwerkt');
     location.hash = 'insturen';
   } catch (e) {
     knop.disabled = false;
@@ -602,11 +603,11 @@ async function schermInsturen() {
   const open = openInzendingen(await readFile(INBOX));
   view.innerHTML = `
     <h1>Insturen</h1>
-    <p class="muted">Geef iets door aan de marketingmachine. Het komt meteen bij de band, en Claude verwerkt het bij de volgende ronde (maandag of donderdag).</p>
-    <a class="list-item" href="#nieuw">${ic('check-square')} Taak klaarzetten<span class="list-item__sub">Voor een bandlid, of voor Claude om meteen te doen</span></a>
-    <a class="list-item" href="#insturen:idee">${ic('bulb')} Idee<span class="list-item__sub">Voor een post, Reel of actie. Claude maakt er een post van.</span></a>
+    <p class="muted">Geef iets door aan de marketingmachine. Het komt meteen bij de band, en wordt binnen een paar minuten automatisch verwerkt.</p>
+    <a class="list-item" href="#nieuw">${ic('check-square')} Taak klaarzetten<span class="list-item__sub">Voor een bandlid, of om automatisch te laten doen</span></a>
+    <a class="list-item" href="#insturen:idee">${ic('bulb')} Idee<span class="list-item__sub">Voor een post, Reel of actie. Wordt automatisch een post.</span></a>
     <a class="list-item" href="#insturen:cijfers">${ic('chart')} Cijfers van de week<span class="list-item__sub">5 getallen uit Instagram, liefst op maandag</span></a>
-    <a class="list-item" href="#insturen:optreden">${ic('guitar')} Na een optreden<span class="list-item__sub">Claude schrijft de bedankmail aan het podium en de posts</span></a>
+    <a class="list-item" href="#insturen:optreden">${ic('guitar')} Na een optreden<span class="list-item__sub">De bedankmail aan het podium en de posts worden automatisch geschreven</span></a>
     <h2>Nog niet verwerkt ${open.length ? `<span class="muted">(${open.length})</span>` : ''}</h2>
     ${open.length ? open.map((b) => {
       const [kop, ...rest] = b.split('\n');
@@ -682,7 +683,7 @@ function schermVerslag() {
     <div class="person-pick" id="terug"></div>
     <div class="label">Wie heeft video's of foto's</div>
     <div class="person-pick" id="beeld"></div>
-    <label class="label" for="verhaal">Wat moet Claude nog weten (mag leeg)</label>
+    <label class="label" for="verhaal">Wat moet er nog meer bij (mag leeg)</label>
     <textarea id="verhaal" class="field" rows="3" maxlength="600" placeholder="Hoogtepunt, wat ging mis, leuke reacties, wie er was…"></textarea>
     <button class="btn" id="stuurIn">Insturen</button>`;
   const pre = JSON.parse(sessionStorage.getItem('ne_prefill_optreden') || 'null');
@@ -747,7 +748,7 @@ async function schermVersturen(pad) {
   view.innerHTML = `
     <button class="back" onclick="history.back()">‹ terug</button>
     <h1>Klaar om te versturen</h1>
-    <p class="muted">Mails en aanmeldingen die Claude heeft geschreven. Tik erop voor de tekst en de knoppen.</p>
+    <p class="muted">Mails en aanmeldingen die automatisch zijn geschreven. Tik erop voor de tekst en de knoppen.</p>
     ${sorted.length ? sorted.map((f) => {
       const c = conceptNaam(f);
       const chip = openTaak(f) ? '<span class="chip chip--rood">te doen</span>' : klaar(f) ? '<span class="chip">'+ic('check')+' verstuurd</span>' : '';
@@ -839,11 +840,11 @@ async function schermDoc(pad, terugNaar) {
 function schermMeer() {
   view.innerHTML = `
     <h1>Meer</h1>
-    <a class="list-item" href="#versturen">${ic('mail')} Klaar om te versturen<span class="list-item__sub">Mails en aanmeldingen die Claude schreef</span></a>
+    <a class="list-item" href="#versturen">${ic('mail')} Klaar om te versturen<span class="list-item__sub">Mails en aanmeldingen die automatisch zijn geschreven</span></a>
     <a class="list-item" href="#mail">${ic('pen')} Zelf een mail opstellen<span class="list-item__sub">Met een begin voor bedankjes, opvolgen en aanvragen</span></a>
     <a class="list-item" href="#bericht">${ic('quote')} Weekbericht<span class="list-item__sub">Om in de bandgroep te plakken</span></a>
     <a class="list-item" href="#kas">${ic('wallet')} Kas<span class="list-item__sub">Gages, kosten en wie nog geld krijgt</span></a>
-    <a class="list-item" href="#kansen">${ic('star')} Kansen<span class="list-item__sub">Optredens, jams en oproepen die Claude vond</span></a>
+    <a class="list-item" href="#kansen">${ic('star')} Kansen<span class="list-item__sub">Optredens, jams en oproepen die automatisch zijn gevonden</span></a>
     <a class="list-item" href="#insturen">${ic('plus')} Insturen<span class="list-item__sub">Taak, idee, cijfers of verslag van een optreden</span></a>
     <h2>Lijsten</h2>
     ${DOCS.map((d) => `<a class="list-item" href="${d.path === NODIG ? '#vragen' : '#doc:' + encodeURIComponent(d.path)}">${esc(d.titel)}<span class="list-item__sub">${esc(d.sub)}</span></a>`).join('')}
@@ -854,7 +855,7 @@ function schermMeer() {
       <a class="btn btn--ghost" href="#installeren">Op je beginscherm zetten</a>
       <button class="btn btn--ghost" id="uitloggen">Sleutel wissen</button>
     </div>
-    <p class="muted">Gegevens komen uit het privé-project op GitHub (noexistancenl/no-existance). Claude werkt ze elke maandag en donderdag bij.${lokaal() ? ' <strong>Testmodus.</strong>' : ''}</p>`;
+    <p class="muted">Gegevens komen uit het privé-project op GitHub (noexistancenl/no-existance). De automatische processen werken ze bij.${lokaal() ? ' <strong>Testmodus.</strong>' : ''}</p>`;
   $('#wisselNaam').addEventListener('click', () => kiesNaam('#meer'));
   $('#uitloggen').addEventListener('click', () => {
     if (!confirm('Sleutel van deze telefoon wissen? Je moet hem daarna opnieuw invullen.')) return;
@@ -1243,7 +1244,7 @@ function schermNietKunnen() {
   view.innerHTML = `
     <a class="back" href="#agenda">‹ agenda</a>
     <h1>${ic('ban')} Ik kan niet</h1>
-    <p class="muted">Vakantie, tentamen, werk? Zet het erin. Joey kijkt hier voordat hij iets boekt, en Claude houdt er rekening mee.</p>
+    <p class="muted">Vakantie, tentamen, werk? Zet het erin. Joey kijkt hier voordat hij iets boekt, en de automatische processen houden er rekening mee.</p>
     <label class="label" for="nk-van">Van</label>
     <input id="nk-van" class="field" type="date" value="${vandaagIso()}">
     <label class="label" for="nk-tot">Tot en met <span class="hulp">· leeg laten als het één dag is</span></label>
@@ -1625,7 +1626,7 @@ function schermMail() {
     <label class="label" for="m-tekst">Tekst</label>
     <textarea id="m-tekst" class="field" rows="12"></textarea>
     <div class="btnrow"><button class="btn" id="m-open">${ic('mail')} Open in mail</button><button class="btn btn--ghost" id="m-kopieer">Kopieer tekst</button></div>
-    <p class="muted">Wil je dat Claude een mail schrijft? Zet het als taak voor Claude via ${ic('plus')} Insturen, of vraag het in de groep.</p>`;
+    <p class="muted">Moet er een mail geschreven worden? Zet het als taak voor <strong>Automatische processen</strong> via ${ic('plus')} Insturen → Taak.</p>`;
   keuzeKnoppen($('#m-sjabloon'), Object.keys(SJABLONEN));
   $('#m-sjabloon').querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
     $('#m-tekst').value = SJABLONEN[b.dataset.k]();
@@ -1716,7 +1717,7 @@ async function schermStart() {
     ${week ? `<a class="list-item" href="#bericht">${ic('quote')} Weekbericht ${weekNieuw ? '<span class="chip chip--rood">nieuw</span>' : ''}<span class="list-item__sub">${esc(week.titel)}</span></a>` : ''}
     ${nogNiet ? `<a class="list-item" href="#vragen">${ic('pen')} Nodig van de band<span class="list-item__sub">${nogNiet} ${nogNiet === 1 ? 'vraag' : 'vragen'} waar jij nog niet op antwoordde</span></a>` : ''}
     ${deadlines.length ? `<h2>Deadlines</h2>${deadlines.map((d) => `<div class="minitaak"><strong>${inline(d.wanneer)}</strong> · ${inline(d.wat)}</div>`).join('')}<a class="meerlink" href="#agenda">Agenda ›</a>` : ''}
-    ${open.length ? `<p class="muted">${ic('inbox')} ${open.length} ${open.length === 1 ? 'inzending wacht' : 'inzendingen wachten'} op Claude. <a href="#insturen">Bekijk</a></p>` : ''}
+    ${open.length ? `<p class="muted">${ic('inbox')} ${open.length} ${open.length === 1 ? 'inzending wacht' : 'inzendingen wachten'} op verwerking. <a href="#insturen">Bekijk</a></p>` : ''}
     <p class="muted klein">${concepten.length} teksten in Versturen · <a href="#kansen">Kansen</a> · <a href="#meer">Meer</a></p>`;
   bannerKnop();
   bindSeintjes(lijst);
@@ -1797,7 +1798,7 @@ async function schermRep(i) {
     </div>
     ${toekomst && ik ? `<div class="btnrow"><button class="btn${erbij.includes(ik) ? '' : ' btn--ghost'}" id="ikJa">${ic('check')} Ik ben erbij</button><button class="btn${niet.includes(ik) ? '' : ' btn--ghost'}" id="ikNee">${ic('x')} Ik kan niet</button></div>` : ''}
     <h2>Wat we oefenen</h2>
-    ${oefenen.length ? `<ol class="setlist">${oefenen.map((s) => `<li>${songLink(s)}</li>`).join('')}</ol>${setlistDuur(oefenen, alleN, '')}` : '<p class="muted">Nog niets gekozen. Zet het erin via Aanpassen, of laat het leeg: Claude vult het de dag ervoor in met de setlist van het volgende optreden.</p>'}
+    ${oefenen.length ? `<ol class="setlist">${oefenen.map((s) => `<li>${songLink(s)}</li>`).join('')}</ol>${setlistDuur(oefenen, alleN, '')}` : '<p class="muted">Nog niets gekozen. Zet het erin via Aanpassen, of laat het leeg: het wordt de dag ervoor automatisch ingevuld met de setlist van het volgende optreden.</p>'}
     <div class="btnrow">
       <a class="btn" href="#podium:rep:${i}">${ic('mic')} Podiummodus</a>
       ${o.v.Plaats ? `<a class="btn btn--ghost" href="${esc(routeLink(o.v.Plaats))}" target="_blank" rel="noopener">${ic('pin')} Route</a>` : ''}
@@ -1984,7 +1985,7 @@ async function schermKas(arg) {
         <b class="${r.bedrag < 0 ? 'min' : 'plus'}">${r.bedrag > 0 ? '+' : ''}${euro(r.bedrag)}</b>
         <span class="kas__acties">${kasOpen(r) ? `<button class="btn btn--ghost btn--small" data-verreken="${esc(r.raw)}">${ic('check')} Verrekend</button>` : ''}<button class="nk__x" data-weg="${esc(r.raw)}" aria-label="Weghalen">×</button></span>
       </div>`).join('') : '<p class="muted">Nog niets ingevuld. Begin met de gage van het laatste optreden.</p>'}
-    <p class="muted klein">Staat in marketing/KAS.md. Claude leest mee, maar verandert niets aan de kas.</p>`;
+    <p class="muted klein">Staat in marketing/KAS.md. De automatische processen lezen mee, maar veranderen niets aan de kas.</p>`;
   const wijzigRegel = async (raw, nieuw, bericht) => {
     try {
       await updateFile(KAS, (oud) => (oud || '').split(/\r?\n/).flatMap((r) => (r.trim() === raw.trim() ? (nieuw === null ? [] : [nieuw]) : [r])).join(nlRegel(oud)), bericht);
@@ -2105,7 +2106,7 @@ async function schermVragen() {
   view.innerHTML = `
     <a class="back" href="#meer">‹ meer</a>
     <h1>Nodig van de band</h1>
-    <p class="muted">Tik op <strong>Antwoorden</strong> bij een vraag. Claude verwerkt je antwoord binnen een paar minuten, werkt het plan bij en zet het op "Geregeld".</p>
+    <p class="muted">Tik op <strong>Antwoorden</strong> bij een vraag. Je antwoord wordt binnen een paar minuten automatisch verwerkt: het plan wordt bijgewerkt en de vraag gaat naar "Geregeld".</p>
     ${groepen.map((g) => `<h2>${esc(g)}</h2>${vragen.map((v, k) => ({ v, k })).filter(({ v }) => v.sectie === g).map(({ v, k }) => {
       const mijn = antw.filter((a) => a.sleutel === v.sleutel);
       return `<div class="card vraag">
@@ -2310,7 +2311,7 @@ function startSeintjes(lijst, inbox, kasTxt, inpakTxt) {
       const gage = kas.some((r) => r.datum === o.datum);
       if (verslag && gage) return;
       uit.push(`<div class="card seintje"><div class="seintje__kop"><strong>Hoe ging ${esc(o.naam)}?</strong><button class="nk__x" data-seintje-weg="${esc(sleutel)}" aria-label="Verbergen">×</button></div>
-        <span class="list-item__sub">${esc(wanneerTekst(o.datum))}. ${!verslag ? 'Met een kort verslag schrijft Claude de bedankmail en de posts.' : 'Het verslag is binnen.'}</span>
+        <span class="list-item__sub">${esc(wanneerTekst(o.datum))}. ${!verslag ? 'Met een kort verslag worden de bedankmail en de posts automatisch geschreven.' : 'Het verslag is binnen.'}</span>
         <div class="btnrow">${!verslag ? `<button class="btn btn--small" data-seintje-verslag="${i}">${ic('guitar')} Verslag insturen</button>` : ''}${!gage ? `<button class="btn btn--ghost btn--small" data-seintje-gage="${i}">${ic('wallet')} Gage invullen</button>` : ''}</div></div>`);
     }
   });
