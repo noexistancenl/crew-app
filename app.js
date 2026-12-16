@@ -207,7 +207,8 @@ function codeSpan(c) {
   return `<code>${c}</code>`;
 }
 
-const zonderClaude = (t) => String(t).replace(/\bClaude\b/g, 'de automatische processen').replace(/\*\(van ([^)*]+)\)\*/g, '*(gevraagd door $1)*');
+const BESTANDSNAMEN = { 'CONTENTPLAN.md': 'het contentplan (tab Content)', 'TAKEN.md': 'de takenlijst', 'OPTREDENS.md': 'de agenda', 'KANSEN.md': 'Kansen (onder Meer)', 'NODIG VAN DE BAND.md': 'Nodig van de band (onder Meer)', 'WEEKBERICHT.md': 'het weekbericht', 'BOEKINGEN.md': 'Boekingen (onder Meer)', 'INPAKLIJST.md': 'de inpaklijst', 'IDEEENBANK.md': 'de ideeënbank' };
+const zonderClaude = (t) => String(t).replace(/`(?:marketing\/)?([A-Z][A-Z0-9 ]+\.md)`/g, (m, f) => BESTANDSNAMEN[f] || m).replace(/\bClaude\b/g, 'de automatische processen').replace(/\*\(van ([^)*]+)\)\*/g, '*(gevraagd door $1)*');
 function inline(s) {
   let h = esc(zonderClaude(s));
   const codes = [];
@@ -1072,7 +1073,9 @@ async function schermAgenda(arg) {
   if (arg && /^\d+$/.test(arg)) return schermOptreden(lijst[+arg], +arg, nk);
   const v = vandaagIso();
   const alle = lijst.map((o, i) => ({ o, i }));
-  const komend = alle.filter(({ o }) => o.datum >= v);
+  const isAf = ({ o }) => /afgezegd/i.test(o.v.Status || '');
+  const komend = alle.filter((x) => x.o.datum >= v && !isAf(x));
+  const afgezegd = alle.filter((x) => x.o.datum >= v && isAf(x));
   const geweest = alle.filter(({ o }) => o.datum < v).reverse();
   const nkKomend = nk.filter((x) => x.tot >= v).sort((a, b) => a.van.localeCompare(b.van));
   const deadlines = deadlineRijen(kt);
@@ -1082,6 +1085,7 @@ async function schermAgenda(arg) {
     <div class="btnrow"><a class="btn" href="#agenda:nieuw">${ic('plus')} Optreden</a><a class="btn btn--ghost" href="#agenda:rep-nieuw">${ic('plus')} Repetitie</a><a class="btn btn--ghost" href="#agenda:nietkunnen">${ic('ban')} Ik kan niet</a></div>
     <h2>Optredens</h2>
     ${komend.length ? komend.map(optredenKaart(nk)).join('') : '<p class="empty">Nog geen optredens gepland.</p>'}
+    ${afgezegd.length ? `<details><summary>Afgezegd (${afgezegd.length})</summary>${afgezegd.map(optredenKaart(nk)).join('')}</details>` : ''}
     <h2>Repetities</h2>
     ${reps.length ? reps.slice(0, 4).map(repKaart(nk)).join('') + (reps.length > 4 ? `<details><summary>Nog ${reps.length - 4} later</summary>${reps.slice(4).map(repKaart(nk)).join('')}</details>` : '') : '<p class="muted">Nog geen repetities gepland. Tik op "Repetitie" en kies "Elke week" om er meteen een paar te plannen.</p>'}
     <h2>Wie kan wanneer niet</h2>
@@ -2434,6 +2438,7 @@ function postDatum(dag, weekTitel) {
 
 const statusVan = (s) => {
   const t = String(s || '').toLowerCase();
+  if (/vervall|vervalt|afgezegd|niet posten|gaat niet door/.test(t)) return 'vervallen';
   if (/gepost|online|geplaatst/.test(t)) return 'gepost';
   if (/^klaar|klaar om|staat klaar/.test(t)) return 'klaar';
   if (/film|verzamel|opnem/.test(t)) return 'filmen';
@@ -2448,7 +2453,7 @@ function postKaart(p, i) {
   const wie = wieM ? wieM[1].trim() : '';
   const d = postDatum(v.dag, p.week);
   const dv = d ? dagVerschil(d) : null;
-  const laat = dv !== null && dv < 0 && st !== 'gepost';
+  const laat = dv !== null && dv < 0 && !['gepost', 'vervallen'].includes(st);
   const veld = (k, label) => v[k] && v[k] !== '–' && v[k] !== '-' ? `<div class="post__veld"><span>${label}</span>${inline(v[k])}</div>` : '';
   return `<details class="card post post--${st}${laat ? ' post--laat' : ''}" data-i="${i}">
     <summary>
@@ -2475,7 +2480,7 @@ async function schermContent() {
   const alle = plan.weken.flatMap((w) => w.posts);
   const metDatum = alle.map((p, i) => ({ p, i, d: postDatum(p.v.dag, p.week) }));
   const binnen = (p, van, tot) => p.d && dagVerschil(p.d) >= van && dagVerschil(p.d) <= tot;
-  const posten = metDatum.filter((x) => binnen(x, -7, 0) && statusVan(x.p.v.status) !== 'gepost');
+  const posten = metDatum.filter((x) => binnen(x, -7, 0) && !['gepost', 'vervallen'].includes(statusVan(x.p.v.status)));
   const filmen = metDatum.filter((x) => binnen(x, 1, 10) && ['idee', 'filmen'].includes(statusVan(x.p.v.status)));
   const taken = parseTaken(tt || '').secties.filter((s) => !/^claude/i.test(s.titel))
     .flatMap((s) => s.items.filter((it) => it.type === 'taak' && !it.done && CONTENT_WOORDEN.test(it.text)).map((it) => ({ ...it, wie: s.persoon })));
@@ -2490,7 +2495,7 @@ async function schermContent() {
     ${taken.length ? `<div class="label">Uit de takenlijst</div>${taken.map((it) => `<div class="content-taak">${taakHtml(it)}<span class="chip">${esc(it.wie)}</span></div>`).join('')}` : ''}
     ${!posten.length && !filmen.length && !taken.length ? '<p class="empty">Niets te doen voor content. Lekker.</p>' : ''}
     <h2>${ic('film')} Planning</h2>
-    ${plan.weken.map((w, k) => `<details class="week"${k === (huidig < 0 ? 0 : huidig) ? ' open' : ''}><summary>${inline(w.titel)} <span class="tel">${w.posts.filter((p) => statusVan(p.v.status) === 'gepost').length}/${w.posts.length} gepost</span></summary>
+    ${plan.weken.map((w, k) => `<details class="week"${k === (huidig < 0 ? 0 : huidig) ? ' open' : ''}><summary>${inline(w.titel)} <span class="tel">${w.posts.filter((p) => statusVan(p.v.status) === 'gepost').length}/${w.posts.filter((p) => statusVan(p.v.status) !== 'vervallen').length} gepost</span></summary>
       ${w.posts.map((p) => postKaart(p, alle.indexOf(p))).join('')}</details>`).join('')}
     ${plan.rest ? `<details class="card"><summary><strong>Draaiboek en uitleg</strong></summary>${md(plan.rest)}</details>` : ''}
     ${plan.intro ? `<details class="card"><summary><strong>Hashtags en afspraken</strong></summary>${md(plan.intro.replace(/^#\s.*$/m, ''))}</details>` : ''}`;
@@ -2620,7 +2625,8 @@ async function schermContentPost(arg) {
   view.innerHTML = `
     <a class="back" href="#content">‹ content</a>
     <h1>${esc(v.dag || '')}: ${esc(v.post || 'Post')}</h1>
-    <p class="muted">${esc(v.soort || '')}${d ? ' · ' + esc(wanneerTekst(d)) : ''} · status: <strong>${esc(v.status || 'idee')}</strong></p>
+    <p class="muted">${esc(v.soort || '')}${d ? ' · ' + esc(wanneerTekst(d)) : ''} · status: <strong>${esc(statusVan(v.status))}</strong></p>
+    ${statusVan(v.status) === 'vervallen' ? `<p class="notice">Deze post gaat niet door: ${inline(v.status)}</p>` : ''}
     <div class="card"><strong>Waarom deze post?</strong><p>${esc(waaromVan(v.soort))}</p></div>
     ${uitwerking ? `<details class="card" open><summary><strong>${ic('star')} Uitgewerkt plan</strong></summary>${md(uitwerking.replace(/^#\s.*$/m, ''))}</details>` : ''}
     ${stappen.map((s, k) => `<div class="card stap${gedaan[k] ? ' stap--klaar' : ''}">

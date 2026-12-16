@@ -297,3 +297,6 @@ html:has(body.podium) { background: #000; }
 .deadline__link { display: block; color: inherit; text-decoration: none; }
 .deadline .pijl { color: var(--rood); }
 .minitaak--link { display: block; color: inherit; text-decoration: none; }
+.post--vervallen { opacity: .45; }
+.chip--vervallen { color: var(--grijs); text-decoration: line-through; }
+.gig--afgezegd { opacity: .5; }
