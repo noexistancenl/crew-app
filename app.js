@@ -1230,7 +1230,8 @@ async function schermOptredenBewerk(i) {
     try {
       await updateFile(OPTREDENS, (oud) => zetOptreden(oud || OPT_START, o.kop, nieuw),
         `${o.kop ? 'Optreden aangepast' : 'Nieuw optreden'} door ${wie()}: ${nieuw.naam} (${nieuw.datum})`);
-      toast('Opgeslagen ✓');
+      const planningRaakt = !o.kop || o.datum !== nieuw.datum || o.naam !== nieuw.naam || (o.v.Status || '').split(' ')[0] !== (nieuw.v.Status || '').split(' ')[0];
+      toast(planningRaakt ? 'Opgeslagen ✓ De taken en het contentplan worden binnen een paar minuten bijgewerkt' : 'Opgeslagen ✓');
       const idx = parseOptredens(mem.get(OPTREDENS)).findIndex((x) => x.datum === nieuw.datum && x.naam === nieuw.naam);
       location.hash = idx >= 0 ? 'agenda:' + idx : 'agenda';
     } catch {
