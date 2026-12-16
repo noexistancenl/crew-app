@@ -1009,6 +1009,17 @@ function deadlineRijen(txt) {
   return rijen.slice(1).map((c) => ({ wanneer: c[0] || '', wat: c[1] || '', actie: c[3] || '', wie: c[4] || '' }));
 }
 
+/** Eén kaart per podium: "Podium A / Podium B" wordt gesplitst als elk deel een eigen aanmelding heeft. */
+function splitsDeadlines(lijst, concepten) {
+  return lijst.flatMap((d) => {
+    const delen = d.wat.split(/\s+\/\s+/);
+    if (delen.length < 2) return [d];
+    const per = delen.map((wat) => ({ ...d, wat, actie: d.actie.replace(/concepten staan/i, 'concept staat') }));
+    const eigen = per.map((x) => koppelDeadline(x, concepten, '').concept);
+    return eigen.every(Boolean) && new Set(eigen).size === eigen.length ? per : [d];
+  });
+}
+
 /** Zoekt bij een deadline het klaargezette concept (op naam van het podium) en de aanmeldlink uit KANSEN.md. */
 const STOPWOORDEN = new Set(['open', 'podium', 'mail', 'vraag', 'vraagmail', 'sturen', 'band', 'bands', 'bandavond', 'aanmelding', 'speelverzoek', 'januari', 'december', 'eerst', 'zoeken', 'adres', 'live', 'avond']);
 const sleutelWoorden = (t) => plain(t).toLowerCase().replace(/[^a-z0-9à-ÿ ]/g, ' ').split(/\s+/).filter((w) => w.length > 3 && !STOPWOORDEN.has(w) && !/^\d+$/.test(w));
@@ -1078,7 +1089,7 @@ async function schermAgenda(arg) {
       <div class="nk"><span><strong>${esc(x.wie)}</strong> · ${esc(datumKort(x.van))}${x.tot !== x.van ? ` t/m ${esc(datumKort(x.tot))}` : ''}${x.reden ? ` <span class="muted">(${esc(x.reden)})</span>` : ''}</span>
       ${x.wie.toLowerCase() === naam().toLowerCase() ? `<button class="nk__x" data-nk="${esc(x.raw)}" aria-label="Weghalen">×</button>` : ''}</div>`).join('')}</div>`
       : '<p class="muted">Niemand heeft iets doorgegeven. Kun je een keer niet? Tik op "Ik kan niet", dan houdt Joey er rekening mee bij het boeken.</p>'}
-    ${deadlines.length ? `<h2>Aanmelden bij nieuwe optredens</h2><p class="muted">Tik erop voor de aanmelding die klaarstaat.</p>${deadlines.map((d) => deadlineKaart(d, concepten, kt)).join('')}` : ''}
+    ${deadlines.length ? `<h2>Aanmelden bij nieuwe optredens</h2><p class="muted">Tik erop voor de aanmelding die klaarstaat.</p>${splitsDeadlines(deadlines, concepten).map((d) => deadlineKaart(d, concepten, kt)).join('')}` : ''}
     ${geweest.length ? `<details><summary>Gespeeld (${geweest.length})</summary>${geweest.map(optredenKaart(nk)).join('')}</details>` : ''}`;
   view.querySelectorAll('[data-nk]').forEach((b) => b.addEventListener('click', async () => {
     if (!confirm('Deze datum weghalen?')) return;
@@ -1711,7 +1722,7 @@ async function schermStart() {
   const teVersturen = (takenTxt || '').split(/\r?\n/).filter((l) => /^\s*[-*]\s+\[ \]/.test(l) && /concepten\/.+\.md/.test(l)).length;
   const week = wb ? weekSecties(wb)[0] : null;
   const weekNieuw = wb && localStorage.getItem(GEZIEN + M + 'WEEKBERICHT.md') !== hash(wb);
-  const deadlines = deadlineRijen(kt).slice(0, 3);
+  const deadlines = splitsDeadlines(deadlineRijen(kt), concepten).slice(0, 3);
   const open = openInzendingen(inbox);
   const ikNiet = volgende ? namenLijst(volgende.v['Kan niet']).includes(naam()) || wieKanNiet(nk, volgende.datum).includes(naam()) : false;
   const ikWel = volgende ? namenLijst(volgende.v['Wie speelt']).includes(naam()) : false;
