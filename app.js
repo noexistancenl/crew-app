@@ -207,7 +207,7 @@ function codeSpan(c) {
   return `<code>${c}</code>`;
 }
 
-const zonderClaude = (t) => String(t).replace(/\bClaude\b/g, 'de automatische processen');
+const zonderClaude = (t) => String(t).replace(/\bClaude\b/g, 'de automatische processen').replace(/\*\(van ([^)*]+)\)\*/g, '*(gevraagd door $1)*');
 function inline(s) {
   let h = esc(zonderClaude(s));
   const codes = [];
