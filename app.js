@@ -449,7 +449,10 @@ async function schermTaken() {
       const bewaard = localStorage.getItem(key);
       const isOpen = bewaard ? bewaard === '1' : (s === mijn || s === band);
       const n = open(s);
-      return `<details class="persoon${s === mijn ? ' persoon--ik' : ''}" data-key="${esc(key)}"${isOpen ? ' open' : ''}><summary>${inline(s.titel)} <span class="tel${n ? ' tel--open' : ''}">${n ? n + ' open' : 'klaar ' + ic('check')}</span></summary>${renderSectie(s)}</details>`;
+      const isClaude = /^claude/i.test(s.titel);
+      const tel = isClaude ? (n ? `${n} bezig` : 'automatisch') : (n ? n + ' open' : 'klaar ' + ic('check'));
+      const uitleg = isClaude ? `<p class="muted klein">${ic('refresh')} Wat hier staat, doet Claude zelf. Een nieuwe taak voor Claude (via ${ic('plus')} Insturen → Taak) is meestal binnen een paar minuten klaar; daarna staat erachter wat er gedaan is.</p>` : '';
+      return `<details class="persoon${s === mijn ? ' persoon--ik' : ''}${isClaude ? ' persoon--claude' : ''}" data-key="${esc(key)}"${isOpen ? ' open' : ''}><summary>${inline(s.titel)} <span class="tel${n && !isClaude ? ' tel--open' : ''}">${tel}</span></summary>${uitleg}${renderSectie(s)}</details>`;
     }).join('')}
     <a class="fab" href="#insturen" aria-label="Insturen: taak, idee, cijfers of verslag van een optreden">${ic('plus')} Insturen</a>`;
   view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
@@ -495,11 +498,11 @@ function voegTaakToe(oud, voor, regel) {
 }
 
 function schermNieuweTaak() {
-  const keuzes = [...NAMEN.map((n) => [n, n]), ['band', 'De hele band']];
+  const keuzes = [...NAMEN.map((n) => [n, n]), ['band', 'De hele band'], ['Claude', 'Claude (doet het zelf)']];
   view.innerHTML = `
     <button class="back" onclick="history.back()">‹ terug</button>
     <h1>Taak klaarzetten</h1>
-    <p class="muted">De taak komt meteen in de lijst van de band. Claude laat hem staan tot hij is afgevinkt.</p>
+    <p class="muted">De taak komt meteen in de lijst van de band. Kies je <strong>Claude</strong>, dan gaat Claude er binnen een paar minuten zelf mee aan de slag: een mail schrijven, iets opzoeken, een plan of tekst maken. Versturen doet Claude nooit; dat komt dan als taak bij iemand van jullie.</p>
     <div class="label">Voor wie</div>
     <div class="person-pick" id="voor">${keuzes.map(([k, t]) => `<button class="btn btn--ghost btn--small" data-voor="${esc(k)}" aria-pressed="false">${esc(t)}</button>`).join('')}</div>
     <label class="label" for="wat">Wat moet er gebeuren</label>
@@ -528,7 +531,7 @@ function schermNieuweTaak() {
     try {
       await updateFile(M + 'TAKEN.md', (oud) => voegTaakToe(oud || '# Takenlijst No Existance\n', voor, regel),
         `Taak voor ${voor === 'band' ? 'de hele band' : voor}, klaargezet door ${naam() || 'de app'}: ${wat.slice(0, 50)}`);
-      toast('Klaargezet ✓');
+      toast(voor === 'Claude' ? 'Claude gaat ermee aan de slag ✓' : 'Klaargezet ✓');
       location.hash = 'taken';
     } catch (e) {
       knop.disabled = false;
@@ -600,7 +603,7 @@ async function schermInsturen() {
   view.innerHTML = `
     <h1>Insturen</h1>
     <p class="muted">Geef iets door aan de marketingmachine. Het komt meteen bij de band, en Claude verwerkt het bij de volgende ronde (maandag of donderdag).</p>
-    <a class="list-item" href="#nieuw">${ic('check-square')} Taak klaarzetten<span class="list-item__sub">Iets wat een bandlid moet doen</span></a>
+    <a class="list-item" href="#nieuw">${ic('check-square')} Taak klaarzetten<span class="list-item__sub">Voor een bandlid, of voor Claude om meteen te doen</span></a>
     <a class="list-item" href="#insturen:idee">${ic('bulb')} Idee<span class="list-item__sub">Voor een post, Reel of actie. Claude maakt er een post van.</span></a>
     <a class="list-item" href="#insturen:cijfers">${ic('chart')} Cijfers van de week<span class="list-item__sub">5 getallen uit Instagram, liefst op maandag</span></a>
     <a class="list-item" href="#insturen:optreden">${ic('guitar')} Na een optreden<span class="list-item__sub">Claude schrijft de bedankmail aan het podium en de posts</span></a>
