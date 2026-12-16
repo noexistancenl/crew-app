@@ -2429,7 +2429,7 @@ function postKaart(p, i) {
     <div class="btnrow">
       ${naam() && wie !== naam() ? `<button class="btn btn--ghost btn--small" data-ikdoe="${i}">${ic('check')} Ik doe deze</button>` : ''}
       ${v.caption && v.caption !== '–' ? `<button class="btn btn--ghost btn--small" data-kopieer="${i}">${ic('clipboard')} Caption kopiëren</button>` : ''}
-      <a class="btn btn--ghost btn--small" href="#muziek">${ic('upload')} Beelden uploaden</a>
+      <a class="btn btn--small" href="#content:${i}">${ic('clipboard')} Stappenplan</a>
     </div>
   </details>`;
 }
@@ -2502,13 +2502,149 @@ async function schermContent() {
   view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
 }
 
+/* ======================================================================
+   v19: stappenplan per post (in gewone taal, zonder marketing-kennis)
+   ====================================================================== */
+const CONTENT_MAP = M + 'content';
+const WAAROM_SOORT = {
+  aankondiging: 'Zo weten mensen wanneer en waar ze jullie kunnen zien. Hoe vaker ze het zien, hoe groter de kans dat ze komen.',
+  'achter de schermen': 'Mensen volgen een band omdat ze jullie leren kennen, niet alleen om de muziek. Dit soort filmpjes laat zien wie jullie zijn.',
+  live: 'Beelden van een optreden zijn bewijs: nieuwe podia zien dat jullie echt spelen en dat er publiek is. Dit helpt Joey bij het boeken.',
+  bandleden: 'Persoonlijke filmpjes worden het vaakst bekeken en gedeeld. Mensen onthouden gezichten beter dan een bandnaam.',
+};
+const waaromVan = (soort) => {
+  const k = Object.keys(WAAROM_SOORT).find((x) => String(soort || '').toLowerCase().includes(x));
+  return k ? WAAROM_SOORT[k] : 'Regelmatig iets posten houdt jullie in beeld bij wie jullie volgt.';
+};
+const leeg = (s) => !s || /^[–-]$/.test(String(s).trim());
+const slugPost = (p) => `${postDatum(p.v.dag, p.week) || 'zonder datum'} ${plain(p.v.post || 'post')} ${plain(p.v.soort || '')}`.replace(/[\\/:*?"<>|'’]/g, '').replace(/\s+/g, ' ').trim();
+
 async function schermContentPost(arg) {
-  await schermContent();
-  const kaart = view.querySelector(`.post[data-i="${+arg}"]`);
-  if (!kaart) return;
-  kaart.open = true;
-  kaart.closest('details.week').open = true;
-  kaart.scrollIntoView({ block: 'start' });
+  const i = +arg;
+  const ct = await readFile(CONTENT);
+  const plan = parseContent(ct || '');
+  const alle = plan.weken.flatMap((w) => w.posts);
+  const p = alle[i];
+  if (!p) { view.innerHTML = '<a class="back" href="#content">‹ content</a><p class="empty">Deze post staat niet meer in het plan.</p>'; return; }
+  const v = p.v;
+  const isReel = /reel/i.test(v.post || '');
+  const isStory = /story/i.test(v.post || '');
+  const d = postDatum(v.dag, p.week);
+  const st = statusVan(v.status);
+  const tags = ((plan.intro.match(/hashtags[^:]*:\**\s*(.+)/i) || [])[1] || '#noexistance #zaanstreek #rockband').match(/#\w+/g).slice(0, 5).join(' ');
+  const uitwerkPad = `${CONTENT_MAP}/${slugPost(p)}.md`;
+  const uitwerking = await readFile(uitwerkPad);
+  const vinkKey = 'ne_stap_' + hash(p.raw);
+  const gedaan = JSON.parse(localStorage.getItem(vinkKey) || '{}');
+  const caption = leeg(v.caption) ? '' : plain(v.caption).replace(/^"|"$/g, '');
+
+  const stappen = [
+    {
+      kop: '1. Filmen',
+      klaarBij: ['filmen', 'klaar', 'gepost'].includes(st) && st !== 'filmen',
+      punten: [
+        leeg(v.filmen) ? 'Film iets dat past bij de post hierboven.' : `<strong>Wat je filmt:</strong> ${inline(v.filmen)}`,
+        'Houd de telefoon <strong>rechtop</strong> (staand), niet dwars. Instagram vult dan het hele scherm.',
+        'Film <strong>twee keer zo lang</strong> als nodig, en elk shot twee keer. Knippen kan altijd, opnieuw filmen niet.',
+        'Houd de telefoon stil (tegen een muur of standaard) en zorg voor licht van voren, niet van achteren.',
+        isReel ? 'Een Reel is een kort filmpje: <strong>10 tot 15 seconden</strong> is genoeg. Kort wordt vaker tot het eind bekeken.' : '',
+        isStory ? 'Een Story verdwijnt na 24 uur. Losse stukjes van <strong>5 tot 10 seconden</strong> zijn prima, en het hoeft niet perfect.' : '',
+        'Zet de beelden in het gedeelde album of upload ze via <a href="#muziek">Muziek → Beelden</a>.',
+      ],
+    },
+    {
+      kop: '2. Klaarmaken',
+      punten: [
+        leeg(v.hook) ? 'Begin met het spannendste moment, niet met een rustige opbouw.' : `<strong>De eerste 2 seconden:</strong> ${inline(v.hook)}. <span class="muted">Waarom: mensen scrollen binnen 2 seconden door als er niets gebeurt.</span>`,
+        leeg(v.tekst) ? '' : `<strong>Tekst in beeld:</strong> zet „${inline(v.tekst)}” groot in het filmpje, in de eerste seconden. <span class="muted">Waarom: de meeste mensen kijken zonder geluid.</span>`,
+        'Knip alles weg wat saai is. Twijfel je over een stuk? Weg ermee.',
+        isReel ? 'Kies een <strong>omslagfoto</strong> (cover) waarop iets te zien is: die staat straks op jullie profiel.' : '',
+        'Handig gratis programma: <strong>CapCut</strong> (knippen, tekst erop, ondertiteling). Het kan ook in Instagram zelf.',
+      ],
+    },
+    {
+      kop: '3. Posten',
+      punten: [
+        `<strong>Wanneer:</strong> ${d ? esc(datumKort(d)) + ' (' + esc(wanneerTekst(d)) + ')' : esc(v.dag || 'zo snel mogelijk')}, het liefst tussen <strong>18:00 en 21:00</strong>. <span class="muted">Waarom: dan zitten de meeste mensen uit de buurt op hun telefoon.</span>`,
+        caption ? `<strong>Tekst onder de post:</strong><div class="caption">${esc(caption)}</div><button class="btn btn--ghost btn--small" id="kopCaption">${ic('clipboard')} Kopiëren</button>` : (isStory ? 'Een Story heeft geen tekst eronder nodig.' : 'Schrijf er een korte zin onder, in het Engels, een beetje droog.'),
+        isStory ? '' : `<strong>Hashtags</strong> (onder de tekst plakken): <code>${esc(tags)}</code> <button class="btn btn--ghost btn--small" id="kopTags">${ic('clipboard')} Kopiëren</button><br><span class="muted">Waarom: zo vinden mensen die op die woorden zoeken jullie.</span>`,
+        leeg(v.locatie) ? 'Voeg de plaats toe (Krommenie of Zaandam). <span class="muted">Waarom: Instagram laat het dan zien aan mensen uit de buurt.</span>' : `<strong>Locatie toevoegen:</strong> ${inline(v.locatie)}. <span class="muted">Waarom: Instagram laat het dan zien aan mensen uit de buurt.</span>`,
+        /live|aankondiging/i.test(v.soort || '') ? '<strong>Tag het podium</strong> (bijvoorbeeld @ van de zaal). Nog beter: gebruik <strong>Samenwerking</strong> (Collab) bij "Mensen taggen", dan staat de post ook op hun profiel.' : 'Tag de bandleden die erin staan.',
+      ],
+    },
+    {
+      kop: '4. Na het posten',
+      punten: [
+        'Reageer het <strong>eerste uur</strong> op elke reactie. <span class="muted">Waarom: Instagram laat een post aan meer mensen zien als er snel gereageerd wordt.</span>',
+        isStory ? 'Zet een vraag- of poll-sticker in de Story. Mensen klikken die graag aan.' : 'Deel de post ook in jullie <strong>Story</strong> (het pijltje onder de post).',
+        'Vraag de bandleden om hem te delen in hun eigen Story.',
+        'Zet hieronder de status op <strong>gepost</strong>. Maandag komen de cijfers in de app (Insturen → Cijfers).',
+      ],
+    },
+  ];
+
+  view.innerHTML = `
+    <a class="back" href="#content">‹ content</a>
+    <h1>${esc(v.dag || '')}: ${esc(v.post || 'Post')}</h1>
+    <p class="muted">${esc(v.soort || '')}${d ? ' · ' + esc(wanneerTekst(d)) : ''} · status: <strong>${esc(v.status || 'idee')}</strong></p>
+    <div class="card"><strong>Waarom deze post?</strong><p>${esc(waaromVan(v.soort))}</p></div>
+    ${uitwerking ? `<details class="card" open><summary><strong>${ic('star')} Uitgewerkt plan</strong></summary>${md(uitwerking.replace(/^#\s.*$/m, ''))}</details>` : ''}
+    ${stappen.map((s, k) => `<div class="card stap${gedaan[k] ? ' stap--klaar' : ''}">
+      <label class="stap__kop"><input type="checkbox" data-stap="${k}"${gedaan[k] ? ' checked' : ''}> <strong>${s.kop}</strong></label>
+      <ul class="stap__lijst">${s.punten.filter(Boolean).map((x) => `<li>${x}</li>`).join('')}</ul></div>`).join('')}
+    <div class="label">Status</div>
+    <div class="person-pick">${CONTENT_STATUS.map((s) => `<button class="btn btn--small${s === st ? '' : ' btn--ghost'}" data-pstatus="${s}">${s}</button>`).join('')}</div>
+    <div class="btnrow">
+      ${naam() && !String(v.status || '').includes(naam()) ? `<button class="btn btn--ghost" id="ikDoe">${ic('check')} Ik doe deze</button>` : ''}
+      ${uitwerking ? '' : `<button class="btn btn--ghost" id="uitwerken">${ic('pen')} Laat het precies uitwerken</button>`}
+    </div>
+    ${uitwerking ? '' : '<p class="muted klein">Met <strong>Laat het precies uitwerken</strong> maken de automatische processen binnen een paar minuten een draaiboek voor deze ene post: welke shots, wat er per seconde in beeld komt, en de tekst. Het verschijnt dan bovenaan deze pagina.</p>'}`;
+
+  view.querySelectorAll('[data-stap]').forEach((c) => c.addEventListener('change', () => {
+    gedaan[c.dataset.stap] = c.checked;
+    localStorage.setItem(vinkKey, JSON.stringify(gedaan));
+    c.closest('.stap').classList.toggle('stap--klaar', c.checked);
+  }));
+  const kopieer = async (t, wat) => { try { await navigator.clipboard.writeText(t); toast(wat + ' gekopieerd ✓'); } catch { toast('Kopiëren lukte niet'); } };
+  $('#kopCaption')?.addEventListener('click', () => kopieer(caption, 'Tekst'));
+  $('#kopTags')?.addEventListener('click', () => kopieer(tags, 'Hashtags'));
+
+  const zetStatus = async (fn, bericht) => {
+    try {
+      let gevonden = false;
+      await updateFile(CONTENT, (oud) => {
+        const nl = nlRegel(oud);
+        const r = oud.replace(/\r\n/g, '\n').split('\n');
+        let j = r.findIndex((x) => x.trim() === p.raw.trim());
+        if (j < 0) j = r.findIndex((x) => /^\s*\|/.test(x) && splitRij(x).slice(0, 3).join('|') === p.cellen.slice(0, 3).join('|'));
+        if (j < 0) return oud;
+        gevonden = true;
+        const cellen = splitRij(r[j]);
+        const si = p.kop.findIndex((k) => k.startsWith('status'));
+        const at = si < 0 ? cellen.length - 1 : si;
+        cellen[at] = fn(cellen[at] || '').replace(/\|/g, '/');
+        r[j] = '| ' + cellen.join(' | ') + ' |';
+        return r.join(nl);
+      }, bericht);
+      if (!gevonden && !lokaal()) return toast('Het plan is net veranderd. Vernieuw even.');
+      toast('Opgeslagen ✓');
+      render();
+    } catch (e) { toast(e.status === 403 ? 'De sleutel mag niet schrijven.' : 'Opslaan lukte niet. Heb je internet?'); }
+  };
+  const wieDeel = (s) => { const m = String(s).match(/·\s*([^·]+)$/); return m ? ' · ' + m[1].trim() : ''; };
+  view.querySelectorAll('[data-pstatus]').forEach((b) => b.addEventListener('click', () => {
+    const s = b.dataset.pstatus;
+    zetStatus((oud) => s + (s === 'gepost' ? '' : wieDeel(oud)), `Contentplan: ${v.dag} ${v.post} → ${s} (${wie()})`);
+  }));
+  $('#ikDoe')?.addEventListener('click', () => zetStatus((oud) => `${statusVan(oud) === 'idee' ? 'filmen' : statusVan(oud)} · ${naam()}`, `Contentplan: ${naam()} doet ${v.dag} ${v.post}`));
+  $('#uitwerken')?.addEventListener('click', async (e) => {
+    const regel = `- [ ] Werk de post van ${plain(v.dag)} uit het contentplan (${plain(v.post)}, ${plain(v.soort || '')}, week "${plain(p.week)}") uit tot een draaiboek in \`${uitwerkPad}\`: in gewone taal voor iemand zonder marketing-kennis, met de shots om te filmen (wat, hoe lang, waarvandaan), wat er per seconde in beeld komt, de tekst in beeld, de tekst onder de post, hashtags en de beste dag en tijd *(van ${naam() || 'de app'})*`;
+    e.target.disabled = true;
+    try {
+      await updateFile(M + 'TAKEN.md', (oud) => voegTaakToe(oud || '# Takenlijst No Existance\n', 'Claude', regel), `Uitwerking gevraagd door ${naam() || 'de app'}: ${plain(v.dag)} ${plain(v.post)}`);
+      toast('Wordt uitgewerkt. Kijk over een paar minuten nog eens ✓');
+    } catch { e.target.disabled = false; toast('Opslaan lukte niet. Heb je internet?'); }
+  });
 }
 
 const TAB_VAN = { inpak: 'agenda', vragen: 'meer', kas: 'meer', podium: 'agenda',  doc: 'meer', installeren: 'meer', versturen: 'meer', bericht: 'meer', kansen: 'meer', mail: 'meer', nieuw: 'taken', insturen: 'start', nummer: 'muziek', 'nummer-bewerk': 'muziek', beeld: 'muziek' };

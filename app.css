@@ -284,3 +284,11 @@ html:has(body.podium) { background: #000; }
 .content-taak { display: flex; align-items: center; gap: .5rem; }
 .content-taak .task { flex: 1; }
 .tabs button { min-width: 0; }
+
+/* v19: stappenplan */
+.stap__kop { display: flex; align-items: center; gap: .6rem; font-size: 1.05rem; }
+.stap__kop input { width: 1.3rem; height: 1.3rem; accent-color: var(--rood); }
+.stap__lijst { margin: .6rem 0 0; padding-left: 1.2rem; display: grid; gap: .55rem; }
+.stap--klaar { opacity: .55; }
+.stap--klaar .stap__lijst { display: none; }
+.caption { background: rgba(255,255,255,.05); border-left: 3px solid var(--rood); padding: .5rem .7rem; margin: .4rem 0; white-space: pre-wrap; }
