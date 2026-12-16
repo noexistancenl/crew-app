@@ -6,6 +6,9 @@
 const CFG = { owner: 'noexistancenl', repo: 'no-existance', branch: 'main' };
 const M = 'marketing/';
 const NAMEN = ['Jarno', 'Joey', 'Sam', 'Martin', 'Noah'];
+// Openbaar deel van de meldingensleutel (mag in de app staan; het geheime deel staat alleen in GitHub).
+const PUSH_SLEUTEL = 'BLrfMh0-XVQL-RbOZ-vN5_y43PMtwHXR6vhUxxkSQMg5Hiv189ntuIVq68u745tRifdwsiHPWea0s6snD93KXQY';
+const MELDINGEN = 'marketing/MELDINGEN.json';
 const LS = { token: 'ne_token', naam: 'ne_naam', cache: 'ne_cache:' };
 const DOCS = [
   { path: M + 'CONTENTPLAN.md', titel: 'Posten deze week', sub: 'Contentplan, captions en het draaiboek voor woensdag' },
@@ -409,11 +412,17 @@ async function laadVoorBadges() {
 
 /* ---------- Schermen ---------- */
 function installeerBanner() {
+  // Staat de app al op het beginscherm (of is het Android)? Dan is de volgende stap: meldingen aanzetten.
+  const meldKan = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (meldKan && Notification.permission === 'default' && !localStorage.getItem('ne_meldingen') && !localStorage.getItem('ne_meld_banner_weg') && (isStandalone() || !isIOS())) {
+    return `<div class="note banner" data-soort="meld"><span>${ic('bell')} <a href="#meer" id="meldBanner">Zet meldingen aan</a>, dan krijg je een seintje bij een nieuwe taak.</span><button class="banner__x" id="bannerWeg" aria-label="Verbergen">×</button></div>`;
+  }
   if (isStandalone() || localStorage.getItem('ne_banner_weg')) return '';
   return `<div class="note banner"><span>${ic('phone')} <a href="#installeren">Zet de app op je beginscherm</a>, dan open je hem met één tik.</span><button class="banner__x" id="bannerWeg" aria-label="Verbergen">×</button></div>`;
 }
 function bannerKnop() {
-  $('#bannerWeg')?.addEventListener('click', () => { localStorage.setItem('ne_banner_weg', '1'); $('#bannerWeg').closest('.banner').remove(); });
+  $('#bannerWeg')?.addEventListener('click', () => { const b = $('#bannerWeg').closest('.banner'); localStorage.setItem(b.dataset.soort === 'meld' ? 'ne_meld_banner_weg' : 'ne_banner_weg', '1'); b.remove(); });
+  $('#meldBanner')?.addEventListener('click', async (e) => { e.preventDefault(); try { if (await meldingenAan()) $('#meldBanner').closest('.banner').remove(); } catch { location.hash = 'meer'; } });
 }
 
 function kiesNaam(terug = '#start') {
@@ -849,6 +858,8 @@ function schermMeer() {
     <a class="list-item" href="#insturen">${ic('plus')} Insturen<span class="list-item__sub">Taak, idee, cijfers of verslag van een optreden</span></a>
     <h2>Lijsten</h2>
     ${DOCS.map((d) => `<a class="list-item" href="${d.path === NODIG ? '#vragen' : '#doc:' + encodeURIComponent(d.path)}">${esc(d.titel)}<span class="list-item__sub">${esc(d.sub)}</span></a>`).join('')}
+    <h2>Meldingen</h2>
+    <div id="meldingen"><p class="muted">Even kijken…</p></div>
     <h2>Instellingen</h2>
     <p>Je bent: <strong>${esc(naam() || 'nog niet gekozen')}</strong></p>
     <div class="btnrow">
@@ -857,6 +868,7 @@ function schermMeer() {
       <button class="btn btn--ghost" id="uitloggen">Sleutel wissen</button>
     </div>
     <p class="muted">Gegevens komen uit het privé-project op GitHub (noexistancenl/no-existance). De automatische processen werken ze bij.${lokaal() ? ' <strong>Testmodus.</strong>' : ''}</p>`;
+  meldingenBlok('#meldingen');
   $('#wisselNaam').addEventListener('click', () => kiesNaam('#meer'));
   $('#uitloggen').addEventListener('click', () => {
     if (!confirm('Sleutel van deze telefoon wissen? Je moet hem daarna opnieuw invullen.')) return;
@@ -865,6 +877,71 @@ function schermMeer() {
     mem.clear();
     render();
   });
+}
+
+/* ---------- Meldingen op de telefoon ---------- */
+const kanMelden = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64naarBytes = (b) => { const s = atob((b + '='.repeat((4 - (b.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+async function pushAbonnement() {
+  if (!kanMelden()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+function toestelNaam() {
+  const u = navigator.userAgent;
+  return /iphone/i.test(u) ? 'iPhone' : /ipad/i.test(u) ? 'iPad' : /android/i.test(u) ? 'Android' : 'computer';
+}
+async function bewaarAbonnement(sub, aan) {
+  const ik = naam();
+  const json = sub.toJSON();
+  await updateFile(MELDINGEN, (oud) => {
+    let d = {};
+    try { d = JSON.parse(oud || '{}') || {}; } catch { d = {}; }
+    for (const n of Object.keys(d)) d[n] = (d[n] || []).filter((x) => x.endpoint !== json.endpoint);
+    if (aan) (d[ik] = d[ik] || []).push({ endpoint: json.endpoint, keys: json.keys, toestel: toestelNaam(), sinds: vandaagIso() });
+    for (const n of Object.keys(d)) if (!d[n].length) delete d[n];
+    return JSON.stringify(d, null, 2) + '\n';
+  }, `Meldingen ${aan ? 'aangezet' : 'uitgezet'} door ${ik} (${toestelNaam()})`);
+}
+async function meldingenAan() {
+  if (!naam()) { await kiesNaam(location.hash || '#meer'); return false; }
+  const toestemming = await Notification.requestPermission();
+  if (toestemming !== 'granted') { toast('Meldingen zijn niet toegestaan op deze telefoon'); return false; }
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64naarBytes(PUSH_SLEUTEL) });
+  await bewaarAbonnement(sub, true);
+  localStorage.setItem('ne_meldingen', 'aan');
+  reg.showNotification('Meldingen staan aan', { body: 'Zo ziet een melding van de band-app eruit.', icon: 'icon-192.png', badge: 'icon-192.png', data: { url: '#start' } });
+  toast('Meldingen staan aan ✓');
+  return true;
+}
+async function meldingenUit() {
+  const sub = await pushAbonnement();
+  if (sub) { await bewaarAbonnement(sub, false); await sub.unsubscribe(); }
+  localStorage.removeItem('ne_meldingen');
+  toast('Meldingen staan uit');
+}
+/** Het blokje in Meer → Instellingen. */
+async function meldingenBlok(doel) {
+  const el = $(doel);
+  if (!el) return;
+  let html;
+  if (!kanMelden()) {
+    html = isIOS() && !isStandalone()
+      ? `<p>Op een iPhone werken meldingen alleen als de app <strong>op je beginscherm</strong> staat. Zet hem daar eerst neer en open hem vanaf daar.</p><a class="btn btn--ghost" href="#installeren">${ic('phone')} Zo zet je hem op je beginscherm</a>`
+      : '<p class="muted">Deze browser kan geen meldingen laten zien. Open de app in Chrome (Android) of vanaf je beginscherm (iPhone).</p>';
+  } else if (Notification.permission === 'denied') {
+    html = `<p>Meldingen zijn geblokkeerd voor deze app. Zet ze aan in de instellingen van je telefoon: ${isIOS() ? 'Instellingen → Meldingen → NE Crew' : 'tik lang op het app-icoon → App-info → Meldingen'}.</p>`;
+  } else {
+    const sub = await pushAbonnement();
+    html = sub
+      ? `<p>${ic('check')} Meldingen staan aan op deze telefoon.</p><button class="btn btn--ghost" id="meldUit">Meldingen uitzetten</button>`
+      : `<p>Krijg een seintje bij een nieuwe taak voor jou, de dag voor een optreden of repetitie, en vlak voor een deadline. Hooguit een paar per dag.</p><button class="btn" id="meldAan">${ic('bell')} Meldingen aanzetten</button>`;
+  }
+  el.innerHTML = html;
+  $('#meldAan')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await meldingenAan(); } catch { toast('Aanzetten lukte niet. Probeer het nog eens.'); } meldingenBlok(doel); });
+  $('#meldUit')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await meldingenUit(); } catch { toast('Uitzetten lukte niet.'); } meldingenBlok(doel); });
 }
 
 function schermInstalleren() {
