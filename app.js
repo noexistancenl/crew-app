@@ -508,7 +508,7 @@ function schermNieuweTaak() {
     <div class="label">Voor wie</div>
     <div class="person-pick" id="voor">${keuzes.map(([k, t]) => `<button class="btn btn--ghost btn--small" data-voor="${esc(k)}" aria-pressed="false">${esc(t)}</button>`).join('')}</div>
     <label class="label" for="wat">Wat moet er gebeuren</label>
-    <textarea id="wat" class="field" rows="3" maxlength="300" placeholder="Bijvoorbeeld: de setlist voor Atlantic Jam in de groep zetten"></textarea>
+    <textarea id="wat" class="field" rows="3" maxlength="300" placeholder="Bijvoorbeeld: de setlist voor het volgende optreden in de groep zetten"></textarea>
     <label class="label" for="wanneer">Uiterlijk (mag leeg)</label>
     <input id="wanneer" class="field" type="date">
     <button class="btn" id="zetKlaar">Klaarzetten</button>`;

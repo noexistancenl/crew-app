@@ -300,3 +300,13 @@ html:has(body.podium) { background: #000; }
 .post--vervallen { opacity: .45; }
 .chip--vervallen { color: var(--grijs); text-decoration: line-through; }
 .gig--afgezegd { opacity: .5; }
+
+/* v24: grotere tikvlakken (minstens 40px) */
+.songchips .chip { min-height: 2.5rem; padding: .35rem .75rem; font-size: .85rem; }
+.songchips { gap: .45rem; }
+.banner__x { min-width: 2.5rem; min-height: 2.5rem; font-size: 1.4rem; }
+.nk__x { width: 2.5rem; height: 2.5rem; flex-shrink: 0; }
+.back { display: inline-block; padding: .55rem .6rem .55rem 0; }
+/* v24: lange woorden (links, namen zonder spaties) breken af in plaats van buiten beeld te lopen */
+#view, #view * { overflow-wrap: anywhere; }
+#view input, #view textarea, #view pre, #view code { overflow-wrap: normal; }
