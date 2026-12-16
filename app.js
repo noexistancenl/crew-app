@@ -1009,6 +1009,31 @@ function deadlineRijen(txt) {
   return rijen.slice(1).map((c) => ({ wanneer: c[0] || '', wat: c[1] || '', actie: c[3] || '', wie: c[4] || '' }));
 }
 
+/** Zoekt bij een deadline het klaargezette concept (op naam van het podium) en de aanmeldlink uit KANSEN.md. */
+const STOPWOORDEN = new Set(['open', 'podium', 'mail', 'vraag', 'vraagmail', 'sturen', 'band', 'bands', 'bandavond', 'aanmelding', 'speelverzoek', 'januari', 'december', 'eerst', 'zoeken', 'adres', 'live', 'avond']);
+const sleutelWoorden = (t) => plain(t).toLowerCase().replace(/[^a-z0-9à-ÿ ]/g, ' ').split(/\s+/).filter((w) => w.length > 3 && !STOPWOORDEN.has(w) && !/^\d+$/.test(w));
+function koppelDeadline(d, concepten, kansenTxt) {
+  const woorden = sleutelWoorden(d.wat);
+  const score = (t) => { const l = t.toLowerCase(); return woorden.filter((w) => l.includes(w)).length; };
+  const gescoord = (concepten || []).map((f) => ({ f, s: score(basename(f)) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
+  const concept = gescoord[0] ? gescoord[0].f : '';
+  const extra = / \/ /.test(d.wat) ? gescoord.slice(1, 3).map((x) => x.f) : [];
+  let link = '';
+  const rij = (kansenTxt || '').split(/\r?\n/).filter((r) => /^\s*\|/.test(r) && !/deadline/i.test(r)).map((r) => ({ r, s: score(cells(r).slice(0, 2).join(' ')) })).sort((a, b) => b.s - a.s)[0];
+  if (rij && rij.s > 0) { const m = rij.r.match(/\]\((https?:[^)\s]+)\)/); if (m && safeUrl(m[1])) link = m[1]; }
+  return { concept, link, extra };
+}
+function deadlineKaart(d, concepten, kansenTxt) {
+  const { concept, link, extra } = koppelDeadline(d, concepten, kansenTxt);
+  const kortNaam = (f) => basename(f).replace(/\.md$/, '').replace(/^\d{4}-\d{2}-\d{2}\s*/, '');
+  return `<div class="card deadline">
+    ${concept ? `<a class="deadline__link" href="#versturen:${encodeURIComponent(concept)}">` : ''}<div class="card__title">${inline(d.wat)}${concept ? ` <span class="pijl">›</span>` : ''}</div>
+    <div class="card__field"><span class="card__label">Wanneer</span>${inline(d.wanneer)}</div>
+    ${d.actie ? `<div class="card__field"><span class="card__label">Actie${d.wie ? ` · ${inline(d.wie)}` : ''}</span>${inline(d.actie)}</div>` : ''}${concept ? '</a>' : ''}
+    <div class="btnrow">${concept ? (extra.length ? [concept, ...extra].map((f) => `<a class="btn btn--small" href="#versturen:${encodeURIComponent(f)}">${ic('mail')} ${esc(kortNaam(f))}</a>`).join('') : `<a class="btn btn--small" href="#versturen:${encodeURIComponent(concept)}">${ic('mail')} Aanmelding openen</a>`) : `<a class="btn btn--ghost btn--small" href="#kansen">${ic('star')} Bekijk in Kansen</a>`}${link ? `<a class="btn btn--ghost btn--small" href="${esc(link)}" target="_blank" rel="noopener">${ic('external')} Website</a>` : ''}</div>
+  </div>`;
+}
+
 function optredenKaart(nk) {
   return ({ o, i }) => {
     const niet = [...new Set([...wieKanNiet(nk, o.datum), ...namenLijst(o.v['Kan niet'])])];
@@ -1030,7 +1055,7 @@ async function schermAgenda(arg) {
   if (arg === 'rep-nieuw') return schermRepBewerk(null);
   if (arg && arg.startsWith('rep-bewerk:')) return schermRepBewerk(+arg.slice(11));
   if (arg && arg.startsWith('rep:')) return schermRep(+arg.slice(4));
-  const [ot, bt, kt, rt] = await Promise.all([readFile(OPTREDENS), readFile(BESCHIKBAAR), readFile(M + 'KANSEN.md'), readFile(REPETITIES)]);
+  const [ot, bt, kt, rt, concepten] = await Promise.all([readFile(OPTREDENS), readFile(BESCHIKBAAR), readFile(M + 'KANSEN.md'), readFile(REPETITIES), listDir(M + 'concepten')]);
   const lijst = parseOptredens(ot);
   const nk = parseNietKunnen(bt);
   if (arg && /^\d+$/.test(arg)) return schermOptreden(lijst[+arg], +arg, nk);
@@ -1053,10 +1078,7 @@ async function schermAgenda(arg) {
       <div class="nk"><span><strong>${esc(x.wie)}</strong> · ${esc(datumKort(x.van))}${x.tot !== x.van ? ` t/m ${esc(datumKort(x.tot))}` : ''}${x.reden ? ` <span class="muted">(${esc(x.reden)})</span>` : ''}</span>
       ${x.wie.toLowerCase() === naam().toLowerCase() ? `<button class="nk__x" data-nk="${esc(x.raw)}" aria-label="Weghalen">×</button>` : ''}</div>`).join('')}</div>`
       : '<p class="muted">Niemand heeft iets doorgegeven. Kun je een keer niet? Tik op "Ik kan niet", dan houdt Joey er rekening mee bij het boeken.</p>'}
-    ${deadlines.length ? `<h2>Deadlines aanmelden</h2>${deadlines.map((d) => `
-      <div class="card"><div class="card__title">${inline(d.wat)}</div>
-      <div class="card__field"><span class="card__label">Wanneer</span>${inline(d.wanneer)}</div>
-      ${d.actie ? `<div class="card__field"><span class="card__label">Actie${d.wie ? ` · ${inline(d.wie)}` : ''}</span>${inline(d.actie)}</div>` : ''}</div>`).join('')}` : ''}
+    ${deadlines.length ? `<h2>Aanmelden bij nieuwe optredens</h2><p class="muted">Tik erop voor de aanmelding die klaarstaat.</p>${deadlines.map((d) => deadlineKaart(d, concepten, kt)).join('')}` : ''}
     ${geweest.length ? `<details><summary>Gespeeld (${geweest.length})</summary>${geweest.map(optredenKaart(nk)).join('')}</details>` : ''}`;
   view.querySelectorAll('[data-nk]').forEach((b) => b.addEventListener('click', async () => {
     if (!confirm('Deze datum weghalen?')) return;
@@ -1717,7 +1739,7 @@ async function schermStart() {
     ${teVersturen ? `<a class="list-item accent" href="#versturen">${ic('mail')} ${teVersturen} ${teVersturen === 1 ? 'mail of aanmelding staat' : 'mails en aanmeldingen staan'} klaar<span class="list-item__sub">Tekst klaar, alleen nog versturen${naam() === 'Joey' ? '' : ' (Joey)'}</span></a>` : ''}
     ${week ? `<a class="list-item" href="#bericht">${ic('quote')} Weekbericht ${weekNieuw ? '<span class="chip chip--rood">nieuw</span>' : ''}<span class="list-item__sub">${esc(week.titel)}</span></a>` : ''}
     ${nogNiet ? `<a class="list-item" href="#vragen">${ic('pen')} Nodig van de band<span class="list-item__sub">${nogNiet} ${nogNiet === 1 ? 'vraag' : 'vragen'} waar jij nog niet op antwoordde</span></a>` : ''}
-    ${deadlines.length ? `<h2>Deadlines</h2>${deadlines.map((d) => `<div class="minitaak"><strong>${inline(d.wanneer)}</strong> · ${inline(d.wat)}</div>`).join('')}<a class="meerlink" href="#agenda">Agenda ›</a>` : ''}
+    ${deadlines.length ? `<h2>Deadlines</h2>${deadlines.map((d) => { const c = koppelDeadline(d, concepten, kt).concept; return c ? `<a class="minitaak minitaak--link" href="#versturen:${encodeURIComponent(c)}"><strong>${inline(d.wanneer)}</strong> · ${inline(d.wat)} ›</a>` : `<div class="minitaak"><strong>${inline(d.wanneer)}</strong> · ${inline(d.wat)}</div>`; }).join('')}<a class="meerlink" href="#agenda">Agenda ›</a>` : ''}
     ${open.length ? `<p class="muted">${ic('inbox')} ${open.length} ${open.length === 1 ? 'inzending wacht' : 'inzendingen wachten'} op verwerking. <a href="#insturen">Bekijk</a></p>` : ''}
     <p class="muted klein">${concepten.length} teksten in Versturen · <a href="#kansen">Kansen</a> · <a href="#meer">Meer</a></p>`;
   bannerKnop();

@@ -292,3 +292,8 @@ html:has(body.podium) { background: #000; }
 .stap--klaar { opacity: .55; }
 .stap--klaar .stap__lijst { display: none; }
 .caption { background: rgba(255,255,255,.05); border-left: 3px solid var(--rood); padding: .5rem .7rem; margin: .4rem 0; white-space: pre-wrap; }
+
+/* v21: deadlines klikbaar */
+.deadline__link { display: block; color: inherit; text-decoration: none; }
+.deadline .pijl { color: var(--rood); }
+.minitaak--link { display: block; color: inherit; text-decoration: none; }
