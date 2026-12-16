@@ -2332,6 +2332,185 @@ function bindSeintjes(lijst) {
   }));
 }
 
+/* ======================================================================
+   v18: Content (contentplan als eigen tab, met taken)
+   ====================================================================== */
+const CONTENT = M + 'CONTENTPLAN.md';
+const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+const maandNr = (s) => {
+  const k = String(s || '').toLowerCase().slice(0, 3).replace('maa', 'mrt');
+  const i = MAANDEN.indexOf(k === 'mar' ? 'mrt' : k);
+  return i;
+};
+const CONTENT_STATUS = ['idee', 'filmen', 'klaar', 'gepost'];
+const splitRij = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+/** Leest de weektabellen uit CONTENTPLAN.md. Geeft weken met posts, plus de overige tekst. */
+function parseContent(txt) {
+  const regels = (txt || '').replace(/\r/g, '').split('\n');
+  const weken = [];
+  const intro = [];
+  const rest = [];
+  let week = null;
+  let kop = null;
+  let elders = false;
+  regels.forEach((r, nr) => {
+    const h = r.match(/^##\s+(.+)/);
+    if (h) {
+      kop = null;
+      if (/\|/.test(regels[nr + 1] || '') || /^week/i.test(h[1])) { week = { titel: h[1].trim(), posts: [] }; weken.push(week); elders = false; }
+      else { week = null; elders = true; rest.push(r); }
+      return;
+    }
+    if (week && /^\s*\|/.test(r)) {
+      const cellen = splitRij(r);
+      if (!kop) { kop = cellen.map((c) => c.toLowerCase()); return; }
+      if (cellen.every((c) => /^:?-{2,}:?$/.test(c))) return;
+      const v = {};
+      kop.forEach((k, i) => { v[k.split(' ')[0]] = cellen[i] || ''; });
+      week.posts.push({ nr, raw: r, cellen, kop, v, week: week.titel });
+      return;
+    }
+    if (elders) rest.push(r);
+    else if (!week) intro.push(r);
+  });
+  return { weken, intro: intro.join('\n').trim(), rest: rest.join('\n').trim() };
+}
+
+/** "ma 14" in week "14 tot 20 december" → 2026-12-14. */
+function postDatum(dag, weekTitel) {
+  const m = String(dag).match(/(\d{1,2})(?:\s+([a-z]+))?/i);
+  if (!m) return '';
+  const d = +m[1];
+  let maand = m[2] ? maandNr(m[2]) : -1;
+  if (maand < 0) {
+    const ms = [...weekTitel.matchAll(/(\d{1,2})?\s*(januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december)/gi)].map((x) => maandNr(x[2]));
+    const begin = +((weekTitel.match(/(\d{1,2})/) || [])[1] || 1);
+    if (ms.length === 1) maand = ms[0];
+    else if (ms.length > 1) maand = d >= begin ? ms[0] : ms[1];
+    else return '';
+  }
+  const nu = new Date();
+  let jaar = nu.getFullYear();
+  let dt = new Date(jaar, maand, d, 12);
+  if (dt - nu > 200 * 864e5) dt = new Date(--jaar, maand, d, 12);
+  if (nu - dt > 200 * 864e5) dt = new Date(++jaar, maand, d, 12);
+  return isoDag(dt);
+}
+
+const statusVan = (s) => {
+  const t = String(s || '').toLowerCase();
+  if (/gepost|online|geplaatst/.test(t)) return 'gepost';
+  if (/^klaar|klaar om|staat klaar/.test(t)) return 'klaar';
+  if (/film|verzamel|opnem/.test(t)) return 'filmen';
+  return 'idee';
+};
+const CONTENT_WOORDEN = /\b(post|posten|reel|reels|story|story's|film|filmen|gefilmd|instagram|content|contentplan|video|foto|caption)\b/i;
+
+function postKaart(p, i) {
+  const v = p.v;
+  const st = statusVan(v.status);
+  const wieM = String(v.status || '').match(/·\s*([^·]+)$/);
+  const wie = wieM ? wieM[1].trim() : '';
+  const d = postDatum(v.dag, p.week);
+  const dv = d ? dagVerschil(d) : null;
+  const laat = dv !== null && dv < 0 && st !== 'gepost';
+  const veld = (k, label) => v[k] && v[k] !== '–' && v[k] !== '-' ? `<div class="post__veld"><span>${label}</span>${inline(v[k])}</div>` : '';
+  return `<details class="card post post--${st}${laat ? ' post--laat' : ''}" data-i="${i}">
+    <summary>
+      <span class="post__dag">${esc(v.dag || '')}</span>
+      <span class="post__wat"><strong>${esc(v.post || '')}</strong>${v.soort ? ` · ${esc(v.soort)}` : ''}<span class="list-item__sub">${inline((v.filmen || v.hook || '').slice(0, 90))}</span></span>
+      <span class="chip chip--${st}">${esc(st)}${wie ? ' · ' + esc(wie) : ''}</span>
+    </summary>
+    ${veld('hook', 'Hook (eerste 2 sec)')}${veld('filmen', 'Filmen')}${veld('tekst', 'Tekst in beeld')}${veld('caption', 'Caption')}${veld('locatie', 'Locatie')}
+    ${v.status ? `<div class="post__veld"><span>Notitie</span>${inline(v.status)}</div>` : ''}
+    <div class="label">Status</div>
+    <div class="person-pick">${CONTENT_STATUS.map((s) => `<button class="btn btn--small${s === st ? '' : ' btn--ghost'}" data-status="${s}" data-i="${i}">${s}</button>`).join('')}</div>
+    <div class="btnrow">
+      ${naam() && wie !== naam() ? `<button class="btn btn--ghost btn--small" data-ikdoe="${i}">${ic('check')} Ik doe deze</button>` : ''}
+      ${v.caption && v.caption !== '–' ? `<button class="btn btn--ghost btn--small" data-kopieer="${i}">${ic('clipboard')} Caption kopiëren</button>` : ''}
+      <a class="btn btn--ghost btn--small" href="#muziek">${ic('upload')} Beelden uploaden</a>
+    </div>
+  </details>`;
+}
+
+async function schermContent() {
+  const [ct, tt] = await Promise.all([readFile(CONTENT), readFile(M + 'TAKEN.md')]);
+  if (ct === null) { view.innerHTML = '<h1>Content</h1><p class="empty">Er is nog geen contentplan. Dat wordt bij de volgende weekronde gemaakt.</p>'; return; }
+  const plan = parseContent(ct);
+  const alle = plan.weken.flatMap((w) => w.posts);
+  const metDatum = alle.map((p, i) => ({ p, i, d: postDatum(p.v.dag, p.week) }));
+  const binnen = (p, van, tot) => p.d && dagVerschil(p.d) >= van && dagVerschil(p.d) <= tot;
+  const posten = metDatum.filter((x) => binnen(x, -7, 0) && statusVan(x.p.v.status) !== 'gepost');
+  const filmen = metDatum.filter((x) => binnen(x, 1, 10) && ['idee', 'filmen'].includes(statusVan(x.p.v.status)));
+  const taken = parseTaken(tt || '').secties.filter((s) => !/^claude/i.test(s.titel))
+    .flatMap((s) => s.items.filter((it) => it.type === 'taak' && !it.done && CONTENT_WOORDEN.test(it.text)).map((it) => ({ ...it, wie: s.persoon })));
+  const huidig = plan.weken.findIndex((w) => w.posts.some((p) => { const d = postDatum(p.v.dag, w.titel); return d && dagVerschil(d) >= 0; }));
+  const lijst = (xs) => xs.map(({ p, i, d }) => `<a class="list-item" href="#content:${i}">${esc(p.v.dag)} · ${esc(p.v.post || '')}${p.v.soort ? ' · ' + esc(p.v.soort) : ''}<span class="list-item__sub">${inline((p.v.filmen || '').slice(0, 80))}${d && dagVerschil(d) < 0 ? ' · <strong>te laat</strong>' : ''}</span></a>`).join('');
+  view.innerHTML = `
+    <h1>Content</h1>
+    <p class="muted">Het contentplan voor Instagram: wat er gefilmd en gepost moet worden. Tik op een post voor de hook, de tekst en de caption, en zet de status als je iets gedaan hebt.</p>
+    <h2>${ic('check-square')} Taken</h2>
+    ${posten.length ? `<div class="label">Nu posten</div>${lijst(posten)}` : ''}
+    ${filmen.length ? `<div class="label">Filmen (komende dagen)</div>${lijst(filmen)}` : ''}
+    ${taken.length ? `<div class="label">Uit de takenlijst</div>${taken.map((it) => `<div class="content-taak">${taakHtml(it)}<span class="chip">${esc(it.wie)}</span></div>`).join('')}` : ''}
+    ${!posten.length && !filmen.length && !taken.length ? '<p class="empty">Niets te doen voor content. Lekker.</p>' : ''}
+    <h2>${ic('film')} Planning</h2>
+    ${plan.weken.map((w, k) => `<details class="week"${k === (huidig < 0 ? 0 : huidig) ? ' open' : ''}><summary>${inline(w.titel)} <span class="tel">${w.posts.filter((p) => statusVan(p.v.status) === 'gepost').length}/${w.posts.length} gepost</span></summary>
+      ${w.posts.map((p) => postKaart(p, alle.indexOf(p))).join('')}</details>`).join('')}
+    ${plan.rest ? `<details class="card"><summary><strong>Draaiboek en uitleg</strong></summary>${md(plan.rest)}</details>` : ''}
+    ${plan.intro ? `<details class="card"><summary><strong>Hashtags en afspraken</strong></summary>${md(plan.intro.replace(/^#\s.*$/m, ''))}</details>` : ''}`;
+
+  const zet = async (i, fn, bericht) => {
+    const doel = alle[i];
+    try {
+      let gevonden = false;
+      await updateFile(CONTENT, (oud) => {
+        const nl = nlRegel(oud);
+        const r = oud.replace(/\r\n/g, '\n').split('\n');
+        let j = r.findIndex((x) => x.trim() === doel.raw.trim());
+        if (j < 0) j = r.findIndex((x) => /^\s*\|/.test(x) && splitRij(x)[0] === doel.cellen[0] && splitRij(x)[1] === doel.cellen[1] && splitRij(x)[2] === doel.cellen[2]);
+        if (j < 0) return oud;
+        gevonden = true;
+        const cellen = splitRij(r[j]);
+        const si = doel.kop.findIndex((k) => k.startsWith('status'));
+        const at = si < 0 ? cellen.length - 1 : si;
+        cellen[at] = fn(cellen[at] || '').replace(/\|/g, '/');
+        r[j] = '| ' + cellen.join(' | ') + ' |';
+        return r.join(nl);
+      }, bericht);
+      if (!gevonden && !lokaal()) return toast('Het plan is net veranderd. Vernieuw even.');
+      toast('Opgeslagen ✓');
+      await render();
+      const open = view.querySelector(`.post[data-i="${i}"]`);
+      if (open) { open.open = true; open.closest('details.week').open = true; }
+    } catch (e) { toast(e.status === 403 ? 'De sleutel mag niet schrijven.' : 'Opslaan lukte niet. Heb je internet?'); }
+  };
+  const wieDeel = (s) => { const m = String(s).match(/·\s*([^·]+)$/); return m ? ' · ' + m[1].trim() : ''; };
+  view.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => {
+    const i = +b.dataset.i;
+    zet(i, (oud) => b.dataset.status + (b.dataset.status === 'gepost' ? '' : wieDeel(oud)), `Contentplan: ${alle[i].v.dag} ${alle[i].v.post} → ${b.dataset.status} (${wie()})`);
+  }));
+  view.querySelectorAll('[data-ikdoe]').forEach((b) => b.addEventListener('click', () => {
+    const i = +b.dataset.ikdoe;
+    zet(i, (oud) => `${statusVan(oud) === 'idee' ? 'filmen' : statusVan(oud)} · ${naam()}`, `Contentplan: ${naam()} doet ${alle[i].v.dag} ${alle[i].v.post}`);
+  }));
+  view.querySelectorAll('[data-kopieer]').forEach((b) => b.addEventListener('click', async () => {
+    const c = plain(alle[+b.dataset.kopieer].v.caption).replace(/^"|"$/g, '');
+    try { await navigator.clipboard.writeText(c); toast('Caption gekopieerd ✓'); } catch { toast('Kopiëren lukte niet'); }
+  }));
+  view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
+}
+
+async function schermContentPost(arg) {
+  await schermContent();
+  const kaart = view.querySelector(`.post[data-i="${+arg}"]`);
+  if (!kaart) return;
+  kaart.open = true;
+  kaart.closest('details.week').open = true;
+  kaart.scrollIntoView({ block: 'start' });
+}
+
 const TAB_VAN = { inpak: 'agenda', vragen: 'meer', kas: 'meer', podium: 'agenda',  doc: 'meer', installeren: 'meer', versturen: 'meer', bericht: 'meer', kansen: 'meer', mail: 'meer', nieuw: 'taken', insturen: 'start', nummer: 'muziek', 'nummer-bewerk': 'muziek', beeld: 'muziek' };
 
 async function render() {
@@ -2357,6 +2536,7 @@ async function render() {
     else if (tab === 'mail') schermMail();
     else if (tab === 'kas') await schermKas(arg);
     else if (tab === 'inpak') await schermInpak(arg);
+    else if (tab === 'content') { if (arg) await schermContentPost(arg); else await schermContent(); }
     else if (tab === 'vragen') { if (!naam()) await kiesNaam('#vragen'); else await schermVragen(); }
     else if (tab === 'podium') await schermPodium(arg);
     else if (tab === 'versturen') await schermVersturen(arg);

@@ -62,14 +62,14 @@ li { margin: .25rem 0; }
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: rgba(14, 13, 12, .97); border-top: 1px solid var(--lijn);
   padding-bottom: var(--safe-b);
 }
 .tabs[hidden] { display: none; }
 .tabs button {
   background: none; border: 0; color: var(--grijs);
-  padding: .55rem 0 .5rem; font-size: .8rem; text-transform: uppercase;
+  padding: .55rem 0 .5rem; font-size: .72rem; text-transform: uppercase;
   display: flex; flex-direction: column; align-items: center; gap: .1rem;
 }
 .tabs__icon { font-family: "Archivo", sans-serif; font-size: 1.15rem; line-height: 1; }
@@ -268,3 +268,19 @@ html:has(body.podium) { background: #000; }
 
 /* v15: Claude-blok in Taken */
 .persoon--claude summary { color: var(--grijs); }
+
+/* v18: Content */
+.post summary { display: grid; grid-template-columns: 3.2rem 1fr auto; gap: .6rem; align-items: center; cursor: pointer; list-style: none; }
+.post summary::-webkit-details-marker { display: none; }
+.post__dag { font-family: "Anton", Impact, sans-serif; text-transform: uppercase; color: var(--grijs); }
+.post__veld { margin: .6rem 0; }
+.post__veld span { display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--grijs); margin-bottom: .15rem; }
+.post--gepost { opacity: .6; }
+.post--laat { border-color: var(--rood); }
+.chip--filmen { border-color: #e0a530; color: #e0a530; }
+.chip--klaar { border-color: #4caf50; color: #4caf50; }
+.chip--gepost { color: var(--grijs); }
+.week > summary { font-family: "Anton", Impact, sans-serif; text-transform: uppercase; padding: .7rem 0; cursor: pointer; display: flex; justify-content: space-between; gap: .5rem; }
+.content-taak { display: flex; align-items: center; gap: .5rem; }
+.content-taak .task { flex: 1; }
+.tabs button { min-width: 0; }
