@@ -305,7 +305,7 @@ function parseTaken(txt) {
     if (line.match(/^#\s/)) continue;
     if (!cur) { if (line.trim()) intro.push(line); continue; }
     if ((m = line.match(/^\s*\*\*(.+?)\*\*\s*$/))) { groep = m[1]; cur.items.push({ type: 'groep', text: groep }); continue; }
-    if ((m = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)/))) { cur.items.push({ type: 'taak', done: m[1] !== ' ', text: m[2], raw: line }); continue; }
+    if ((m = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)/))) { cur.items.push({ type: 'taak', done: m[1] !== ' ', text: m[2], raw: line, groep }); continue; }
     if (line.trim()) cur.items.push({ type: 'tekst', text: line });
   }
   return { intro, secties };
@@ -352,9 +352,13 @@ async function toggleTaak(raw, aan, el) {
       return regels.join('');
     }, `${aan ? 'Afgevinkt' : 'Weer open'} door ${naam() || 'de app'}: ${kort}`);
     if (!gevonden && !lokaal()) { toast('De lijst is net veranderd. Vernieuw even.'); el.checked = !aan; return; }
-    el.dataset.raw = nieuweRegel;
-    el.checked = aan;
-    el.closest('.task')?.classList.toggle('done', aan);
+    // Dezelfde taak kan twee keer op het scherm staan ("Eerst dit" en de hele lijst).
+    const zelfde = [...view.querySelectorAll('.task input')].filter((x) => x.dataset.raw === raw);
+    for (const x of new Set([el, ...zelfde])) {
+      x.dataset.raw = nieuweRegel;
+      x.checked = aan;
+      x.closest('.task')?.classList.toggle('done', aan);
+    }
     updateBadges();
     toast(aan ? 'Afgevinkt' : 'Weer open gezet', { label: 'Ongedaan maken', doe: () => toggleTaak(nieuweRegel, !aan, el) });
   } catch (e) {
@@ -379,8 +383,43 @@ function mijnOpenTaken() {
   const ik = naam().toLowerCase();
   return secties
     .filter((s) => s.persoon.toLowerCase() === ik || /^de hele band/i.test(s.titel))
-    .flatMap((s) => s.items.filter((i) => i.type === 'taak' && !i.done));
+    .flatMap((s) => s.items.filter((i) => i.type === 'taak' && !i.done).map((i) => ({ ...i, band: /^de hele band/i.test(s.titel) })));
 }
+
+/** Zoekt de uiterste datum in een taak of kopje: "vóór 10 januari", "Za 26 december: ...", "Eind januari", "Februari". */
+const MAAND_RE = '(januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december|jan|feb|mrt|apr|jun|jul|aug|sep|okt|nov|dec)\\b';
+function dagenTot(dag, maand) {
+  const nu = new Date();
+  const d = new Date(nu.getFullYear(), maandNr(maand), dag, 12);
+  const verschil = (d - nu) / 864e5;
+  if (verschil > 200) d.setFullYear(d.getFullYear() - 1);
+  if (verschil < -165) d.setFullYear(d.getFullYear() + 1);
+  return dagVerschil(isoDag(d));
+}
+function uiterste(tekst) {
+  const t = plain(tekst || '').toLowerCase();
+  let m = t.match(new RegExp('(?:v[óo][óo]r|uiterlijk|uiterste datum(?: is)?|deadline:?|mijlpaal)\\s+(?:op\\s+)?(?:(?:ma|di|wo|do|vr|za|zo)[a-z]*\\s+)?(\\d{1,2})\\s+' + MAAND_RE))
+    || t.match(new RegExp('^(?:(?:ma|di|wo|do|vr|za|zo)[a-z]*\\s+)?(\\d{1,2})\\s+' + MAAND_RE));
+  if (m) return dagenTot(+m[1], m[2]);
+  m = t.match(new RegExp('^(?:later:?\\s*)?(begin|half|eind)?\\s*' + MAAND_RE + '(?! tot)'));
+  if (m) return dagenTot({ begin: 8, half: 15, eind: 28 }[m[1]] || 15, m[2]);
+  return null;
+}
+/** Hoe dringend is een taak, in dagen: 0 = vandaag of te laat. Vaste klusjes en taken zonder datum komen achteraan. */
+function dringend(it) {
+  const eigen = uiterste(it.text);
+  const nu = /^(nu\b|deze week)/i.test(it.groep || '') || /^\**deze week/i.test(it.text);
+  const vast = /^\**elke /i.test(it.text) || /^elke /i.test(it.groep || '');
+  const kandidaten = [eigen, uiterste(it.groep), nu ? 3 : null].filter((x) => x !== null).map((x) => Math.max(0, x));
+  return kandidaten.length ? Math.min(...kandidaten) : vast ? 60 : 40;
+}
+const EERST = 3;
+function opVolgorde(taken) {
+  return taken.map((it, i) => ({ it, i, d: dringend(it) + (it.band ? 4 : 0), hard: uiterste(it.text) === null ? 1 : 0 }))
+    .sort((a, b) => a.d - b.d || a.hard - b.hard || a.i - b.i).map((x) => x.it);
+}
+const bindTaken = () => view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
+
 function zetBadge(tab, waarde) {
   const b = document.getElementById('badge-' + tab);
   if (!b) return;
@@ -391,7 +430,7 @@ function zetBadge(tab, waarde) {
 function updateBadges() {
   const open = mijnOpenTaken();
   if (open) {
-    zetBadge('taken', open.length);
+    zetBadge('taken', open.filter((t) => dringend(t) <= 7).length); // alleen wat deze week moet
     zetBadge('versturen', open.filter((t) => /concepten\/.+\.md/.test(t.text)).length);
   }
   let iets = false;
@@ -448,25 +487,27 @@ async function schermTaken() {
   const rest = secties.filter((s) => s !== mijn && s !== band);
   const open = (s) => (s ? s.items.filter((i) => i.type === 'taak' && !i.done).length : 0);
   const n = open(mijn) + open(band);
+  const eerst = opVolgorde(mijnOpenTaken() || []).slice(0, EERST);
 
   view.innerHTML = `
     ${installeerBanner()}
     <h1>Hoi ${esc(naam())}</h1>
     <p class="muted">${n ? `Je hebt <strong>${n}</strong> open ${n === 1 ? 'taak' : 'taken'}.` : 'Je hebt geen open taken. Lekker.'} Tik op het vakje als iets af is: dat gaat meteen naar de lijst van de band.</p>
-    ${intro.length ? `<div class="muted">${md(intro.join('\n'))}</div>` : ''}
+    ${eerst.length ? `<h2>Eerst dit</h2><div class="card">${eerst.map(taakHtml).join('')}</div>${n > eerst.length ? `<p class="muted">De andere ${n - eerst.length} staan hieronder.</p>` : ''}` : ''}
     <div class="btnrow"><button class="btn btn--ghost btn--small" id="allesOpen">Alles open</button><button class="btn btn--ghost btn--small" id="allesDicht">Alles dicht</button></div>
     ${[mijn, band, ...rest].filter(Boolean).map((s) => {
-      const key = 'ne_open:' + s.titel;
+      const key = 'ne_open2:' + s.titel;
       const bewaard = localStorage.getItem(key);
-      const isOpen = bewaard ? bewaard === '1' : (s === mijn || s === band);
+      const isOpen = bewaard === '1';
       const n = open(s);
       const isClaude = /^claude/i.test(s.titel);
       const tel = isClaude ? (n ? `${n} bezig` : 'loopt ' + ic('check')) : (n ? n + ' open' : 'klaar ' + ic('check'));
       const uitleg = isClaude ? `<p class="muted klein">${ic('refresh')} Wat hier staat, gaat vanzelf. Een nieuwe taak voor de automatische processen (via ${ic('plus')} Insturen → Taak) is meestal binnen een paar minuten klaar; daarna staat erachter wat er gedaan is.</p>` : '';
       return `<details class="persoon${s === mijn ? ' persoon--ik' : ''}${isClaude ? ' persoon--claude' : ''}" data-key="${esc(key)}"${isOpen ? ' open' : ''}><summary>${isClaude ? 'Automatische processen' : inline(s.titel)} <span class="tel${n && !isClaude ? ' tel--open' : ''}">${tel}</span></summary>${uitleg}${renderSectie(s)}</details>`;
     }).join('')}
+    ${intro.length ? `<div class="muted klein">${md(intro.join('\n'))}</div>` : ''}
     <a class="fab" href="#insturen" aria-label="Insturen: taak, idee, cijfers of verslag van een optreden">${ic('plus')} Insturen</a>`;
-  view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
+  bindTaken();
   view.querySelectorAll('details.persoon').forEach((d) => d.addEventListener('toggle', () => localStorage.setItem(d.dataset.key, d.open ? '1' : '0')));
   const alles = (aan) => view.querySelectorAll('details.persoon').forEach((d) => { d.open = aan; });
   $('#allesOpen').addEventListener('click', () => alles(true));
@@ -1123,6 +1164,10 @@ function deadlineKaart(d, concepten, kansenTxt) {
   </div>`;
 }
 
+/** "Te checken" = nog niet geboekt. Dan vragen we eerst of iedereen kan. */
+const isMisschien = (o) => /^te checken/i.test(o.v.Status || '');
+const zonderAntwoord = (o, nk) => !namenLijst(o.v['Wie speelt']).includes(naam()) && !namenLijst(o.v['Kan niet']).includes(naam()) && !wieKanNiet(nk, o.datum).includes(naam());
+
 function optredenKaart(nk) {
   return ({ o, i }) => {
     const niet = [...new Set([...wieKanNiet(nk, o.datum), ...namenLijst(o.v['Kan niet'])])];
@@ -1130,9 +1175,11 @@ function optredenKaart(nk) {
     const chip = /afgezegd/.test(status) ? '<span class="chip">afgezegd</span>'
       : /bevestigd/.test(status) ? '<span class="chip chip--groen">bevestigd</span>'
       : status ? `<span class="chip chip--rood">${esc(o.v.Status)}</span>` : '';
+    const kan = namenLijst(o.v['Wie speelt']);
     const sub = [o.v.Plaats, o.v.Tijd && !/te checken/i.test(o.v.Tijd) ? o.v.Tijd : '', o.datum >= vandaagIso() ? wanneerTekst(o.datum) : ''].filter(Boolean).join(' · ');
     return `<a class="list-item gig" href="#agenda:${i}">${datumBlok(o.datum)}<span class="gig__info"><strong>${esc(o.naam)}</strong> ${chip}
       <span class="list-item__sub">${esc(sub)}</span>
+      ${isMisschien(o) && o.datum >= vandaagIso() ? `<span class="list-item__sub">${kan.length} van ${NAMEN.length} kan${kan.length === 1 ? '' : 'nen'}${zonderAntwoord(o, nk) ? ' · <strong>jij nog niet gezegd</strong>' : ''}</span>` : ''}
       ${niet.length && o.datum >= vandaagIso() ? `<span class="list-item__sub waarschuw">${ic('alert')} Kan niet: ${esc(niet.join(', '))}</span>` : ''}</span></a>`;
   };
 }
@@ -1151,7 +1198,8 @@ async function schermAgenda(arg) {
   const v = vandaagIso();
   const alle = lijst.map((o, i) => ({ o, i }));
   const isAf = ({ o }) => /afgezegd/i.test(o.v.Status || '');
-  const komend = alle.filter((x) => x.o.datum >= v && !isAf(x));
+  const komend = alle.filter((x) => x.o.datum >= v && !isAf(x) && !isMisschien(x.o));
+  const misschien = alle.filter((x) => x.o.datum >= v && isMisschien(x.o));
   const afgezegd = alle.filter((x) => x.o.datum >= v && isAf(x));
   const geweest = alle.filter(({ o }) => o.datum < v).reverse();
   const nkKomend = nk.filter((x) => x.tot >= v).sort((a, b) => a.van.localeCompare(b.van));
@@ -1162,6 +1210,7 @@ async function schermAgenda(arg) {
     <div class="btnrow"><a class="btn" href="#agenda:nieuw">${ic('plus')} Optreden</a><a class="btn btn--ghost" href="#agenda:rep-nieuw">${ic('plus')} Repetitie</a><a class="btn btn--ghost" href="#agenda:nietkunnen">${ic('ban')} Ik kan niet</a></div>
     <h2>Optredens</h2>
     ${komend.length ? komend.map(optredenKaart(nk)).join('') : '<p class="empty">Nog geen optredens gepland.</p>'}
+    ${misschien.length ? `<h2>Misschien</h2><p class="muted">Nog niet geboekt. Tik erop en zeg of je kunt, dan weet Joey of hij jullie kan aanmelden.</p>${misschien.map(optredenKaart(nk)).join('')}` : ''}
     ${afgezegd.length ? `<details><summary>Afgezegd (${afgezegd.length})</summary>${afgezegd.map(optredenKaart(nk)).join('')}</details>` : ''}
     <h2>Repetities</h2>
     ${reps.length ? reps.slice(0, 4).map(repKaart(nk)).join('') + (reps.length > 4 ? `<details><summary>Nog ${reps.length - 4} later</summary>${reps.slice(4).map(repKaart(nk)).join('')}</details>` : '') : '<p class="muted">Nog geen repetities gepland. Tik op "Repetitie" en kies "Elke week" om er meteen een paar te plannen.</p>'}
@@ -1171,7 +1220,7 @@ async function schermAgenda(arg) {
       ${x.wie.toLowerCase() === naam().toLowerCase() ? `<button class="nk__x" data-nk="${esc(x.raw)}" aria-label="Weghalen">×</button>` : ''}</div>`).join('')}</div>`
       : '<p class="muted">Niemand heeft iets doorgegeven. Kun je een keer niet? Tik op "Ik kan niet", dan houdt Joey er rekening mee bij het boeken.</p>'}
     ${deadlines.length ? `<h2>Aanmelden bij nieuwe optredens</h2><p class="muted">Tik erop voor de aanmelding die klaarstaat.</p>${splitsDeadlines(deadlines, concepten).map((d) => deadlineKaart(d, concepten, kt)).join('')}` : ''}
-    ${geweest.length ? `<details><summary>Gespeeld (${geweest.length})</summary>${geweest.map(optredenKaart(nk)).join('')}</details>` : ''}`;
+    ${geweest.length ? `<details><summary>Geweest (${geweest.length})</summary>${geweest.map(optredenKaart(nk)).join('')}</details>` : ''}`;
   view.querySelectorAll('[data-nk]').forEach((b) => b.addEventListener('click', async () => {
     if (!confirm('Deze datum weghalen?')) return;
     try {
@@ -1344,7 +1393,7 @@ async function schermOptredenBewerk(i) {
     try {
       await updateFile(OPTREDENS, (oud) => zetOptreden(oud || OPT_START, o.kop, nieuw),
         `${o.kop ? 'Optreden aangepast' : 'Nieuw optreden'} door ${wie()}: ${nieuw.naam} (${nieuw.datum})`);
-      const planningRaakt = !o.kop || o.datum !== nieuw.datum || o.naam !== nieuw.naam || (o.v.Status || '').split(' ')[0] !== (nieuw.v.Status || '').split(' ')[0];
+      const planningRaakt = !(isMisschien(nieuw) && (!o.kop || isMisschien(o))) && (!o.kop || o.datum !== nieuw.datum || o.naam !== nieuw.naam || (o.v.Status || '').split(' ')[0] !== (nieuw.v.Status || '').split(' ')[0]);
       toast(planningRaakt ? 'Opgeslagen ✓ De taken en het contentplan worden binnen een paar minuten bijgewerkt' : 'Opgeslagen ✓');
       const idx = parseOptredens(mem.get(OPTREDENS)).findIndex((x) => x.datum === nieuw.datum && x.naam === nieuw.naam);
       location.hash = idx >= 0 ? 'agenda:' + idx : 'agenda';
@@ -1785,15 +1834,20 @@ function boekingVerstuurd(oud, bestand) {
 /* ---------- Startscherm ---------- */
 async function schermStart() {
   if (!naam()) return kiesNaam('#start');
-  const [takenTxt, ot, bt, wb, kt, inbox, concepten, rt, nodigTxt, kasTxt, inpakTxt] = await Promise.all([
+  const [takenTxt, ot, bt, wb, kt, inbox, concepten, rt, nodigTxt, kasTxt, inpakTxt, ct] = await Promise.all([
     readFile(M + 'TAKEN.md'), readFile(OPTREDENS), readFile(BESCHIKBAAR), readFile(M + 'WEEKBERICHT.md'),
-    readFile(M + 'KANSEN.md'), readFile(INBOX), listDir(M + 'concepten'), readFile(REPETITIES), readFile(NODIG), readFile(KAS), readFile(INPAK)]);
+    readFile(M + 'KANSEN.md'), readFile(INBOX), listDir(M + 'concepten'), readFile(REPETITIES), readFile(NODIG), readFile(KAS), readFile(INPAK), readFile(CONTENT)]);
   const nk = parseNietKunnen(bt);
   const v = vandaagIso();
   const lijst = parseOptredens(ot);
-  const volgendeIdx = lijst.findIndex((o) => o.datum >= v && !/afgezegd/i.test(o.v.Status || ''));
+  const volgendeIdx = lijst.findIndex((o) => o.datum >= v && !/afgezegd/i.test(o.v.Status || '') && !isMisschien(o));
   const volgende = lijst[volgendeIdx];
-  const mijn = mijnOpenTaken() || [];
+  const mijn = opVolgorde(mijnOpenTaken() || []);
+  const vragen = lijst.map((o, i) => ({ o, i })).filter(({ o }) => o.datum >= v && isMisschien(o) && zonderAntwoord(o, nk));
+  // Posts die vandaag moeten (of net te laat zijn): voor wie ze doet, en anders voor Jarno.
+  const posts = teDoenPosts(parseContent(ct || '')).filter(({ p }) => (postWie(p) || 'Jarno') === naam()).slice(-2);
+  const eerst = mijn.slice(0, Math.max(1, EERST - posts.length));
+  const over = mijn.length - eerst.length;
   const repLijst = parseOptredens(rt);
   const nodig = parseNodig(nodigTxt);
   const nogNiet = nodig.vragen.filter((q) => !nodig.antw.some((a) => a.sleutel === q.sleutel && a.wie.toLowerCase() === naam().toLowerCase())).length;
@@ -1818,6 +1872,9 @@ async function schermStart() {
         <span class="list-item__sub">${esc([volgende.v.Plaats, /te checken/i.test(volgende.v.Tijd || '') ? '' : volgende.v.Tijd].filter(Boolean).join(' · '))}</span>
         ${!ikWel && !ikNiet ? '<span class="list-item__sub waarschuw">Speel jij mee? Tik om het door te geven.</span>' : ''}</span>
       </a>` : '<p class="muted">Er staat nog geen optreden in de agenda.</p>'}
+    ${vragen.map(({ o, i }) => `<div class="card seintje"><div class="seintje__kop"><strong>Kun jij op ${esc(datumKort(o.datum))}?</strong></div>
+      <span class="list-item__sub"><a href="#agenda:${i}">${esc(o.naam)}</a> · ${esc([o.v.Plaats, o.v.Tijd].filter(Boolean).join(' · '))}. Nog niet geboekt.</span>
+      <div class="btnrow"><button class="btn btn--small" data-kan="${i}">${ic('check')} Ik kan</button><button class="btn btn--ghost btn--small" data-kanniet="${i}">${ic('x')} Ik kan niet</button></div></div>`).join('')}
     ${startSeintjes(lijst, inbox, kasTxt, inpakTxt)}
     ${rep ? `<a class="list-item" href="#agenda:rep:${repIdx}">${ic('calendar')} Repetitie ${esc(wanneerTekst(rep.datum))}<span class="list-item__sub">${esc([datumKort(rep.datum), rep.v.Tijd, repStatus].filter(Boolean).join(' · '))}</span></a>` : ''}
     <div class="snel">
@@ -1826,8 +1883,11 @@ async function schermStart() {
       <a href="#mail">${ic('mail')}<span>Mailen</span></a>
       <a href="#agenda:nietkunnen">${ic('ban')}<span>Kan niet</span></a>
     </div>
-    <h2>Jouw taken</h2>
-    ${mijn.length ? mijn.slice(0, 3).map((t) => `<div class="minitaak">${ic('square')} ${inline(t.text)}</div>`).join('') + `<a class="meerlink" href="#taken">${mijn.length > 3 ? `Alle ${mijn.length} taken` : 'Naar je taken'} ›</a>` : '<p class="muted">Geen open taken. Lekker.</p>'}
+    <h2>Eerst dit</h2>
+    ${posts.map(({ p, i, d }) => `<a class="minitaak minitaak--link" href="#content:${i}">${ic('film')} <strong>${d === vandaagIso() ? 'Vandaag posten' : `Nog posten (${esc(p.v.dag)})`}:</strong> ${esc(p.v.post || '')}${leeg(p.v.tekst) ? '' : ` ${inline(p.v.tekst)}`} ›</a>`).join('')}
+    ${eerst.map(taakHtml).join('')}
+    ${!posts.length && !eerst.length ? '<p class="muted">Geen open taken. Lekker.</p>' : ''}
+    ${over > 0 ? `<a class="meerlink" href="#taken">Nog ${over} ${over === 1 ? 'taak' : 'taken'} ›</a>` : ''}
     ${teVersturen ? `<a class="list-item accent" href="#versturen">${ic('mail')} ${teVersturen} ${teVersturen === 1 ? 'mail of aanmelding staat' : 'mails en aanmeldingen staan'} klaar<span class="list-item__sub">Tekst klaar, alleen nog versturen${naam() === 'Joey' ? '' : ' (Joey)'}</span></a>` : ''}
     ${week ? `<a class="list-item" href="#bericht">${ic('quote')} Weekbericht ${weekNieuw ? '<span class="chip chip--rood">nieuw</span>' : ''}<span class="list-item__sub">${esc(week.titel)}</span></a>` : ''}
     ${nogNiet ? `<a class="list-item" href="#vragen">${ic('pen')} Nodig van de band<span class="list-item__sub">${nogNiet} ${nogNiet === 1 ? 'vraag' : 'vragen'} waar jij nog niet op antwoordde</span></a>` : ''}
@@ -1836,6 +1896,15 @@ async function schermStart() {
     <p class="muted klein">${concepten.length} teksten in Versturen · <a href="#kansen">Kansen</a> · <a href="#meer">Meer</a></p>`;
   bannerKnop();
   bindSeintjes(lijst);
+  bindTaken();
+  const antwoord = (b, i, ja) => {
+    b.closest('.btnrow').querySelectorAll('button').forEach((x) => { x.disabled = true; });
+    const o = lijst[i];
+    zetAanwezig({ bestand: OPTREDENS, start: OPT_START, o, veldJa: 'Wie speelt', ja, bericht: `${naam()} ${ja ? 'kan' : 'kan niet'}: ${o.naam} (${o.datum})` })
+      .finally(() => b.closest('.btnrow')?.querySelectorAll('button').forEach((x) => { x.disabled = false; }));
+  };
+  view.querySelectorAll('[data-kan]').forEach((b) => b.addEventListener('click', () => antwoord(b, +b.dataset.kan, true)));
+  view.querySelectorAll('[data-kanniet]').forEach((b) => b.addEventListener('click', () => antwoord(b, +b.dataset.kanniet, false)));
 }
 
 /* ======================================================================
@@ -2413,7 +2482,7 @@ function startSeintjes(lijst, inbox, kasTxt, inpakTxt) {
   const inpak = parseInpak(inpakTxt);
   const inbox_ = (inbox || '').toLowerCase();
   lijst.forEach((o, i) => {
-    if (/afgezegd/i.test(o.v.Status || '')) return;
+    if (/afgezegd/i.test(o.v.Status || '') || isMisschien(o)) return;
     const d = dagVerschil(o.datum);
     const sleutel = 'ne_seintje_' + o.datum + '_' + hash(o.naam);
     if (d >= 0 && d <= 2) {
@@ -2460,6 +2529,15 @@ const maandNr = (s) => {
 const CONTENT_STATUS = ['idee', 'filmen', 'klaar', 'gepost'];
 const splitRij = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 
+/** "Komende 7 dagen: vr 25 tot en met do 31 december (aangevuld op 24 december)" → zonder begin en aanvulling. */
+const weekTitel = (s) => s.trim().replace(/^komende \d+ dagen:\s*/i, '').replace(/\s*\((?:aangevuld|bijgewerkt)[^)]*\)\s*$/i, '').replace(/^./, (c) => c.toUpperCase());
+const postWie = (p) => { const m = String(p.v.status || '').match(/·\s*([^·]+)$/); return m ? m[1].trim() : ''; };
+/** Posts van vandaag en de 3 dagen ervoor die nog niet gepost zijn. Ouder laten we los. */
+function teDoenPosts(plan) {
+  return plan.weken.flatMap((w) => w.posts).map((p, i) => ({ p, i, d: postDatum(p.v.dag, p.week) }))
+    .filter(({ p, d }) => d && dagVerschil(d) <= 0 && dagVerschil(d) >= -3 && !['gepost', 'vervallen'].includes(statusVan(p.v.status)));
+}
+
 /** Leest de weektabellen uit CONTENTPLAN.md. Geeft weken met posts, plus de overige tekst. */
 function parseContent(txt) {
   const regels = (txt || '').replace(/\r/g, '').split('\n');
@@ -2473,7 +2551,10 @@ function parseContent(txt) {
     const h = r.match(/^##\s+(.+)/);
     if (h) {
       kop = null;
-      if (/\|/.test(regels[nr + 1] || '') || /^week/i.test(h[1])) { week = { titel: h[1].trim(), posts: [] }; weken.push(week); elders = false; }
+      // Een week herken je aan een tabel die met "Dag" begint, hoe het kopje ook heet.
+      const volgende = regels.findIndex((x, k) => k > nr && /^##\s/.test(x));
+      const heeftWeektabel = regels.slice(nr + 1, volgende < 0 ? undefined : volgende).some((x) => /^\s*\|\s*dag\s*\|/i.test(x));
+      if (heeftWeektabel) { week = { titel: weekTitel(h[1]), posts: [] }; weken.push(week); elders = false; }
       else { week = null; elders = true; rest.push(r); }
       return;
     }
@@ -2482,7 +2563,7 @@ function parseContent(txt) {
       if (!kop) { kop = cellen.map((c) => c.toLowerCase()); return; }
       if (cellen.every((c) => /^:?-{2,}:?$/.test(c))) return;
       const v = {};
-      kop.forEach((k, i) => { v[k.split(' ')[0]] = cellen[i] || ''; });
+      kop.forEach((k, i) => { const w = k.split(' ')[0]; v[{ platform: 'post', locatietag: 'locatie' }[w] || w] = cellen[i] || ''; });
       week.posts.push({ nr, raw: r, cellen, kop, v, week: week.titel });
       return;
     }
@@ -2526,8 +2607,7 @@ const CONTENT_WOORDEN = /\b(post|posten|reel|reels|story|story's|film|filmen|gef
 function postKaart(p, i) {
   const v = p.v;
   const st = statusVan(v.status);
-  const wieM = String(v.status || '').match(/·\s*([^·]+)$/);
-  const wie = wieM ? wieM[1].trim() : '';
+  const wie = postWie(p);
   const d = postDatum(v.dag, p.week);
   const dv = d ? dagVerschil(d) : null;
   const laat = dv !== null && dv < 0 && !['gepost', 'vervallen'].includes(st);
@@ -2557,11 +2637,15 @@ async function schermContent() {
   const alle = plan.weken.flatMap((w) => w.posts);
   const metDatum = alle.map((p, i) => ({ p, i, d: postDatum(p.v.dag, p.week) }));
   const binnen = (p, van, tot) => p.d && dagVerschil(p.d) >= van && dagVerschil(p.d) <= tot;
-  const posten = metDatum.filter((x) => binnen(x, -7, 0) && !['gepost', 'vervallen'].includes(statusVan(x.p.v.status)));
+  const posten = teDoenPosts(plan);
   const filmen = metDatum.filter((x) => binnen(x, 1, 10) && ['idee', 'filmen'].includes(statusVan(x.p.v.status)));
   const taken = parseTaken(tt || '').secties.filter((s) => !/^claude/i.test(s.titel))
     .flatMap((s) => s.items.filter((it) => it.type === 'taak' && !it.done && CONTENT_WOORDEN.test(it.text)).map((it) => ({ ...it, wie: s.persoon })));
-  const huidig = plan.weken.findIndex((w) => w.posts.some((p) => { const d = postDatum(p.v.dag, w.titel); return d && dagVerschil(d) >= 0; }));
+  const isOud = (w) => w.posts.length && w.posts.every((p) => { const d = postDatum(p.v.dag, w.titel); return d && dagVerschil(d) < 0; });
+  const ouder = plan.weken.filter(isOud);
+  const nieuwer = plan.weken.filter((w) => !isOud(w));
+  const weekBlok = (w) => `<details class="week"${w === nieuwer[0] ? ' open' : ''}><summary>${inline(w.titel)} <span class="tel">${w.posts.filter((p) => statusVan(p.v.status) === 'gepost').length}/${w.posts.filter((p) => statusVan(p.v.status) !== 'vervallen').length} gepost</span></summary>
+      ${w.posts.map((p) => postKaart(p, alle.indexOf(p))).join('')}</details>`;
   const lijst = (xs) => xs.map(({ p, i, d }) => `<a class="list-item" href="#content:${i}">${esc(p.v.dag)} · ${esc(p.v.post || '')}${p.v.soort ? ' · ' + esc(p.v.soort) : ''}<span class="list-item__sub">${inline((p.v.filmen || '').slice(0, 80))}${d && dagVerschil(d) < 0 ? ' · <strong>te laat</strong>' : ''}</span></a>`).join('');
   view.innerHTML = `
     <h1>Content</h1>
@@ -2572,8 +2656,8 @@ async function schermContent() {
     ${taken.length ? `<div class="label">Uit de takenlijst</div>${taken.map((it) => `<div class="content-taak">${taakHtml(it)}<span class="chip">${esc(it.wie)}</span></div>`).join('')}` : ''}
     ${!posten.length && !filmen.length && !taken.length ? '<p class="empty">Niets te doen voor content. Lekker.</p>' : ''}
     <h2>${ic('film')} Planning</h2>
-    ${plan.weken.map((w, k) => `<details class="week"${k === (huidig < 0 ? 0 : huidig) ? ' open' : ''}><summary>${inline(w.titel)} <span class="tel">${w.posts.filter((p) => statusVan(p.v.status) === 'gepost').length}/${w.posts.filter((p) => statusVan(p.v.status) !== 'vervallen').length} gepost</span></summary>
-      ${w.posts.map((p) => postKaart(p, alle.indexOf(p))).join('')}</details>`).join('')}
+    ${nieuwer.map(weekBlok).join('') || '<p class="muted">Er staat nog niets gepland. Elke donderdag komt er een week bij.</p>'}
+    ${ouder.length ? `<details class="card"><summary><strong>Eerdere weken (${ouder.length})</strong></summary>${ouder.map(weekBlok).join('')}</details>` : ''}
     ${plan.rest ? `<details class="card"><summary><strong>Draaiboek en uitleg</strong></summary>${md(plan.rest)}</details>` : ''}
     ${plan.intro ? `<details class="card"><summary><strong>Hashtags en afspraken</strong></summary>${md(plan.intro.replace(/^#\s.*$/m, ''))}</details>` : ''}`;
 
@@ -2599,7 +2683,7 @@ async function schermContent() {
       toast('Opgeslagen ✓');
       await render();
       const open = view.querySelector(`.post[data-i="${i}"]`);
-      if (open) { open.open = true; open.closest('details.week').open = true; }
+      if (open) { for (let d = open; d; d = d.parentElement.closest('details')) d.open = true; }
     } catch (e) { toast(e.status === 403 ? 'De sleutel mag niet schrijven.' : 'Opslaan lukte niet. Heb je internet?'); }
   };
   const wieDeel = (s) => { const m = String(s).match(/·\s*([^·]+)$/); return m ? ' · ' + m[1].trim() : ''; };
@@ -2615,7 +2699,7 @@ async function schermContent() {
     const c = plain(alle[+b.dataset.kopieer].v.caption).replace(/^"|"$/g, '');
     try { await navigator.clipboard.writeText(c); toast('Caption gekopieerd ✓'); } catch { toast('Kopiëren lukte niet'); }
   }));
-  view.querySelectorAll('.task input').forEach((cb) => cb.addEventListener('change', () => toggleTaak(cb.dataset.raw, cb.checked, cb)));
+  bindTaken();
 }
 
 /* ======================================================================
@@ -2647,7 +2731,7 @@ async function schermContentPost(arg) {
   const isStory = /story/i.test(v.post || '');
   const d = postDatum(v.dag, p.week);
   const st = statusVan(v.status);
-  const tags = ((plan.intro.match(/hashtags[^:]*:\**\s*(.+)/i) || [])[1] || '#noexistance #zaanstreek #rockband').match(/#\w+/g).slice(0, 5).join(' ');
+  const tags = ((/#\w/.test(v.hashtags || '') ? v.hashtags : (plan.intro.match(/hashtags[^:]*:\**\s*(.+)/i) || [])[1] || '#noexistance #zaanstreek #rockband')).match(/#\w+/g).slice(0, 5).join(' ');
   const uitwerkPad = `${CONTENT_MAP}/${slugPost(p)}.md`;
   const uitwerking = await readFile(uitwerkPad);
   const vinkKey = 'ne_stap_' + hash(p.raw);
